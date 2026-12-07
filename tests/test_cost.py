@@ -24,12 +24,15 @@ def _src(minutes: float, kind: str = "capture") -> Source:
     return Source(job_id="cap-000000000001", title="A lesson", video_path=None, duration=minutes * 60, kind=kind)
 
 
+class RecordingConfig(Config):
+    calls: list = []
+
+
 @pytest.fixture
 def cfg(tmp_path: Path, monkeypatch):
-    c = Config()
+    c = RecordingConfig()
     c.jobs_dir = tmp_path / "jobs"
     c.screenshots = "off"
-    c.calls = []
 
     def fake_call(client, cfg, system, content, model, **kw):
         c.calls.append((model.__name__, kw.get("kind")))

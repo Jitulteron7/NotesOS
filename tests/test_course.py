@@ -72,15 +72,17 @@ def _lesson(cfg: Config, n: int, title: str, watched: float, course: str = COURS
     return job
 
 
+class RecordingConfig(Config):
+    calls: list = []
+
+
 @pytest.fixture
 def cfg(tmp_path: Path, monkeypatch):
-    c = Config()
+    c = RecordingConfig()
     c.jobs_dir = tmp_path / "jobs"
     c.output_dir = tmp_path / "notes"
-    calls = []
-
     def fake_call(client, cfg, system, content, model, **_):
-        calls.append(content[0]["text"])
+        c.calls.append(content[0]["text"])
         return model.model_validate({
             "title": "Agentic AI: the book", "tldr": "The whole course.", "key_takeaways": ["one", "two"],
             "glossary": [{"term": "agent", "definition": "a program that acts"}],
@@ -88,7 +90,6 @@ def cfg(tmp_path: Path, monkeypatch):
 
     monkeypatch.setattr(llm, "_call", fake_call)
     monkeypatch.setattr(llm, "make_client", lambda cfg: None)
-    c.calls = calls
     return c
 
 

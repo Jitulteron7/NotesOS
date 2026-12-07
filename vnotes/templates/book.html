@@ -1,0 +1,56 @@
+{# `unit` names a page: "Chapter" in a video's notes, "Lesson" in a course book. #}
+{% extends "base.html" %}
+{% block css %}{% include "book.css" %}{% endblock %}
+{% block body %}
+<div class="topbar"><button type="button" aria-label="Show contents">☰ Contents</button><span></span></div>
+<div class="app">
+  <nav class="side" aria-label="{{ unit }}s">
+    <p class="book-title">{{ title }}</p>
+    <p class="progress"></p>
+    <div class="bar"><span></span></div>
+    <ol>
+      <li><a href="#start"><span class="num">·</span><span class="label">Overview</span><span></span></a></li>
+      {% for c in chapters %}
+      <li><a href="#ch-{{ c.number }}"><span class="num">{{ c.number }}</span><span class="label">{{ c.title }}</span><span class="ts"><span class="tick"></span> {{ c.start|ts }}</span></a></li>
+      {% endfor %}
+    </ol>
+    {% if extras %}
+    <div class="sep"></div>
+    <ol>
+      {% for id, label, _ in extras %}
+      <li><a href="#{{ id }}"><span class="num">·</span><span class="label">{{ label }}</span><span></span></a></li>
+      {% endfor %}
+    </ol>
+    {% endif %}
+    <p class="hint">Use ← and → to turn pages.</p>
+  </nav>
+  <main class="content">
+    <article class="page prose" id="start">
+      {{ parts.front|md }}
+      <h2>{{ unit }}s</h2>
+      <ol class="chapter-list">
+        {% for c in chapters %}
+        <li><a href="#ch-{{ c.number }}"><span>{{ c.number }}. {{ c.title }}</span><span class="ts">{{ c.start|ts }}</span></a></li>
+        {% endfor %}
+      </ol>
+    </article>
+    {% for c, body in pages %}
+    <article class="page prose" id="ch-{{ c.number }}" hidden>
+      <p class="eyebrow">{{ unit }} {{ c.number }} of {{ chapters|length }}</p>
+      <h1>{{ c.title }}</h1>
+      {{ body|md }}
+    </article>
+    {% endfor %}
+    {% for id, label, body in extras %}
+    <article class="page prose" id="{{ id }}" hidden><h1>{{ label }}</h1>{{ body|md }}</article>
+    {% endfor %}
+    <div class="pager">
+      <a class="prev" href="#"><small>← Previous</small><span></span></a>
+      <a class="next" href="#"><small>Next →</small><span></span></a>
+    </div>
+  </main>
+</div>
+<script>
+{% include "book.js" %}
+</script>
+{% endblock %}

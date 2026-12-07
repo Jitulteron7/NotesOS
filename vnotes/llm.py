@@ -63,27 +63,6 @@ class LessonNotes(SectionNotes):
     review_questions: list[QA] = Field(description="5-15 questions that test understanding, with short answers")
 
 
-def _strict_schema(model: type[BaseModel]) -> dict:
-    """Pydantic schema -> structured-outputs schema (closed objects, all fields required)."""
-    schema = model.model_json_schema()
-
-    def fix(node):
-        if isinstance(node, dict):
-            if isinstance(node.get("title"), str):  # pydantic's label, not a field named "title"
-                del node["title"]
-            if node.get("type") == "object" and "properties" in node:
-                node["additionalProperties"] = False
-                node["required"] = list(node["properties"].keys())
-            for v in node.values():
-                fix(v)
-        elif isinstance(node, list):
-            for v in node:
-                fix(v)
-
-    fix(schema)
-    return schema
-
-
 # ---------- Prompts ----------
 
 STYLE_GUIDE = {
@@ -195,7 +174,7 @@ def _params(cfg: Config, system: str, content: list[dict], model: type[BaseModel
         max_tokens=max_tokens,
         system=system,
         messages=[{"role": "user", "content": content}],
-        output_config={"effort": cfg.effort, "format": {"type": "json_schema", "schema": _strict_schema(model)}},
+        output_config={"effort": cfg.effort, "format": {"type": "json_schema", "schema": anthropic.transform_schema(model)}},
     )
 
 
@@ -207,8 +186,8 @@ def _parse(resp, model: type[BaseModel]) -> tuple[BaseModel | None, str | None]:
         return None, "the reply was cut off at max_tokens"
     text = next((b.text for b in resp.content if b.type == "text"), "")
     try:
-        return model.model_validate(json.loads(text)), None
-    except (json.JSONDecodeError, ValidationError) as e:
+        return model.model_validate_json(text), None
+    except ValidationError as e:
         return None, str(e)
 
 

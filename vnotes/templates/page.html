@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block css %}
+main{margin:0 auto;padding:48px 20px 96px}
+.prose h2{padding-top:24px;border-top:1px solid var(--line)}
+{% endblock %}
+{% block body %}
+<main class="prose">{{ full_md|md(toc=True) }}</main>
+{% endblock %}
