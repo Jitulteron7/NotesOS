@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Real site check</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;600&display=swap">
+<style>
+/* VOICE: calm test report, conclusion first.
+   IDEA: a lab result sheet: one row per site, a verdict stamp.
+   PICTURE: the three-site result strip at the top.
+   COLOUR and TYPE: oxford blue band, white panels, magenta for the finding; Red Hat.
+   LAYOUT: band, result strip, then what changed and what's left. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#070f26);--ink:light-dark(#0e1530,#e8ecf8);--band:#0b1f4b;--mute:light-dark(#5a6380,#9aa3c0);--line:light-dark(#dfe3ee,#1f2b52);--hot:#e0115f;--ok:#1f8a5b;--wait:#8a6d1f;--panel:light-dark(#f5f7fc,#0d1838)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+header{background:var(--band);color:#fff}
+h1{font:700 clamp(30px,4.4vw,46px)/1.05 "Red Hat Display",sans-serif;margin:0 0 12px;text-wrap:balance;max-width:24ch}
+header p{margin:0;max-width:62ch;color:#c9d2ee}
+h2{font:700 24px/1.2 "Red Hat Display",sans-serif;margin:0 0 14px}
+.wrap{max-width:1240px;margin:0 auto}
+.sites{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.site{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px}
+.site h3{margin:0 0 6px;font:700 20px "Red Hat Display",sans-serif}
+.stamp{display:inline-block;font-weight:600;font-size:14px;padding:3px 10px;border-radius:99px;color:#fff;margin-bottom:10px}
+.ok{background:var(--ok)}.wait{background:var(--wait)}
+.site ul{margin:0;padding-left:18px}.site li{margin:4px 0}
+.find{border-left:4px solid var(--hot);padding:4px 0 4px 16px;margin:0 0 18px;max-width:72ch}
+.find b{color:var(--hot)}
+ol{max-width:72ch;padding-left:20px}ol li{margin:8px 0}
+code{font-size:14px;overflow-wrap:anywhere}
+.note{color:var(--mute);font-size:14px}
+</style></head><body>
+<header class="band"><div class="wrap">
+<h1>DeepLearning.AI checked on the real site; one caption bug found and fixed</h1>
+<p>vnotes capture extension, M4. The page structure was read in your Chrome (signed out); nothing was clicked or changed. Udemy and Coursera need sign-in, so they're still to check.</p>
+</div></header>
+
+<section class="band"><div class="wrap">
+<div class="sites" id="sites"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2>What the real page showed</h2>
+<p class="find"><b>Captions would have been missed.</b> The player switches any subtitle track the extension turns on straight back off, and its <code>&lt;track&gt;</code> files are HLS playlists (<code>.m3u8</code>), so the subtitle-track method returned nothing. The caption file only loaded if you turned on CC yourself, and then only in the language you picked.</p>
+<h2>What changed</h2>
+<ol>
+<li>The extension now gives the English <code>&lt;track&gt;</code> file to the background worker, which reads it directly, including HLS playlists (each piece listed is read and joined). The whole lesson's transcript arrives at Start, without CC turned on.</li>
+<li>Caption files whose address names another language (<code>/spa/</code>, <code>/jp/</code>, <code>lang=ja</code>…) are skipped, so turning on Spanish subtitles doesn't mix Spanish into the notes.</li>
+<li>The course name comes from the tab title: “ChatGPT Prompt Engineering for Developers”, not “Chatgpt Prompt Eng”.</li>
+<li>The simulated DeepLearning.AI test page now copies the real one (four language tracks, HLS playlists, a player that turns tracks off, a Spanish file to ignore). All three simulated sites pass: 26/26 English captions, 15 screenshots each.</li>
+</ol>
+<p class="note">Files: extension/content.js, extension/background.js, tests/extension/sites.js, tests/extension/sites/dlai.html, docs/design/live-capture-plan.md.</p>
+</div></section>
+<script>{
+const S=[
+ {n:"DeepLearning.AI",s:"ok",t:"Checked and fixed",i:["Lesson address matches /courses/&lt;course&gt;/lesson/&lt;id&gt;/&lt;lesson&gt;","Plain &lt;video&gt;, 6½ min, large enough to trigger the card","English subtitles: one whole-lesson .vtt behind an HLS playlist"]},
+ {n:"Coursera",s:"wait",t:"Needs your sign-in",i:["Lesson links are hidden when signed out","Checked only on the simulated page so far"]},
+ {n:"Udemy",s:"wait",t:"Needs your sign-in",i:["My courses redirected to the login page","Checked only on the simulated page so far"]}];
+document.getElementById("sites").innerHTML=S.map(x=>`<div class="site"><h3>${x.n}</h3><span class="stamp ${x.s}">${x.t}</span><ul>${x.i.map(l=>`<li>${l}</li>`).join("")}</ul></div>`).join("");
+}</script>
+</body></html>

@@ -1,0 +1,55 @@
+name: Bug report
+description: Something doesn't work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please don't paste API keys, your token, or screenshots/notes from paid courses.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. vnotes ~/Movies/lecture.mp4 --style cheatsheet
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      options:
+        - CLI (video file or YouTube)
+        - Capture server (vnotes serve)
+        - Chrome extension
+        - Course book
+        - Docker
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: site
+    attributes:
+      label: Site (extension only)
+      placeholder: Udemy, Coursera, DeepLearning.AI, other
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Python version (or Docker), vnotes version, Chrome version for extension issues, provider (anthropic or vertex).
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or logs
+      description: The terminal output around the error.
+      render: text

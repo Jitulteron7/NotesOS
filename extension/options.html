@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>vnotes capture · Options</title><link rel="stylesheet" href="ui.css">
+<style> body { max-width: 560px; margin: 32px auto; padding: 0 16px; } label { display:block; margin: 12px 0 4px; font-weight: 500; } </style></head>
+<body>
+  <h1>vnotes capture · Options</h1>
+  <p class="muted">Start the server on your Mac with <code>vnotes serve</code>. It prints the token; it's also in <code>~/.vnotes/token</code>.</p>
+
+  <label for="server">Server address</label>
+  <input type="text" id="server" placeholder="http://127.0.0.1:8765">
+  <label for="token">Token</label>
+  <input type="password" id="token" autocomplete="off" spellcheck="false">
+  <p class="row"><button class="primary" id="save">Save and test</button><span id="result" class="muted"></span></p>
+
+  <h2>Sites</h2>
+  <p class="muted">Where you chose “Always on this site” or “Never on this site”.</p>
+  <ul id="sites" class="list"></ul>
+
+  <script type="module" src="options.js"></script>
+</body>
+</html>

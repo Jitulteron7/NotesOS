@@ -1,0 +1,65 @@
+[project]
+name = "vnotes"
+dynamic = ["version"]
+description = "Turn long videos into Markdown study notes with key screenshots"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Jitul Teron", email = "jitulteron9@gmail.com" }]
+requires-python = ">=3.10"
+keywords = ["notes", "video", "lecture", "transcription", "whisper", "claude", "study"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Education",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Education",
+    "Topic :: Multimedia :: Video",
+]
+dependencies = [
+    "anthropic[vertex]>=2.15",
+    "yt-dlp>=2025.1.1",
+    "faster-whisper>=1.1",
+    "pillow",
+    "imagehash",
+    "pydantic>=2",
+    "pyyaml",
+    "markdown",
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "httpx"]
+dev = ["pytest", "httpx", "ruff", "pre-commit"]
+
+[project.scripts]
+vnotes = "vnotes.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["vnotes"]
+
+[tool.setuptools.dynamic]
+version = { attr = "vnotes.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = ["jobs", "notes"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501", "E741"]

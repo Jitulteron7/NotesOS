@@ -1,0 +1,62 @@
+// Talking to `vnotes serve`. Shared by the service worker, popup and options page.
+
+export const DEFAULTS = { server: "http://127.0.0.1:8765", token: "" };
+
+export async function settings() {
+  return { ...DEFAULTS, ...(await chrome.storage.sync.get(["server", "token"])) };
+}
+
+export class ApiError extends Error {
+  constructor(kind, message) {
+    super(message);
+    this.kind = kind; // offline | token | http
+  }
+}
+
+export async function api(path, { method = "GET", json, form } = {}) {
+  const { server, token } = await settings();
+  const headers = { "X-Vnotes-Token": token };
+  let body;
+  if (json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(json);
+  } else if (form) {
+    body = form;
+  }
+  let res;
+  try {
+    res = await fetch(baseUrl(server) + path, { method, headers, body });
+  } catch {
+    throw new ApiError("offline", "The vnotes server isn't running. Start it with: vnotes serve");
+  }
+  if (res.status === 401) {
+    throw new ApiError("token", "Wrong or missing token. Paste it in the extension's options.");
+  }
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => ({}))).detail;
+    throw new ApiError("http", typeof detail === "string" ? detail : `Server error ${res.status}`);
+  }
+  return res.json();
+}
+
+export function baseUrl(server) {
+  return (server || DEFAULTS.server).replace(/\/+$/, "");
+}
+
+/** Server health: { state: "ok" | "offline" | "token", message } */
+export async function checkServer() {
+  try {
+    const h = await api("/health");
+    if (h.app !== "vnotes") return { state: "offline", message: "Something else is running at that address." };
+    return h.authorized
+      ? { state: "ok", message: "Connected to vnotes" }
+      : { state: "token", message: "Connected, but the token is wrong or missing." };
+  } catch (e) {
+    return { state: e.kind || "offline", message: e.message };
+  }
+}
+
+export async function notesLink(status) {
+  if (!status?.notes_url) return null;
+  return baseUrl((await settings()).server) + status.notes_url;
+}

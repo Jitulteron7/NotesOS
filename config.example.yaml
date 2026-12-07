@@ -1,0 +1,56 @@
+# Copy to config.yaml and change what you need. CLI flags override these.
+
+output_dir: notes
+jobs_dir: jobs            # cache of downloads, transcripts, frames, partial notes
+
+# Notes
+style: study              # study | summary | cheatsheet
+notes_language: null      # e.g. English; null = same language as the video
+screenshots: important    # off | slides | important
+max_frames_per_section: 8 # candidate images Claude looks at per section
+
+# Output layout: any of book, page, markdown, chapters-md (notes.md + flashcards.tsv are always written)
+format: [book]
+chapters: time            # time (one per section) | topic (Claude groups sections by subject)
+
+# Sections
+section_minutes: 8
+use_chapters: true        # use YouTube chapters as section breaks when present
+
+# Capture server (vnotes serve), used by the browser extension
+capture_port: 8765
+capture_host: 127.0.0.1   # 0.0.0.0 in Docker or on a server; every request still needs the token
+allowed_hosts: []         # names a deployed server answers to besides 127.0.0.1/localhost, e.g. [notes.example.com]
+
+# Claude
+provider: anthropic       # anthropic (uses ANTHROPIC_API_KEY) | vertex (Google Cloud Vertex AI)
+# vertex_project: my-gcp-project          # defaults to the service account's project
+# vertex_region: global
+# vertex_credentials: /path/to/service-account.json   # omit to use `gcloud auth application-default login`
+model: claude-sonnet-5-5
+effort: medium            # low | medium | high | xhigh | max
+max_workers: 4            # sections written in parallel
+batch: false              # true = half price via Anthropic's Batches API (needs ANTHROPIC_API_KEY); same as --batch
+cost_warn_usd: 5          # ask before a job estimated above this ($); 0 = never ask
+# prices: {claude-sonnet-5-5: [2, 10]}   # $ per million tokens (input, output) if yours differ
+
+# Transcription (only used when the video has no captions)
+whisper_model: small      # tiny | base | small | medium | large-v3
+language: null            # null = auto-detect
+
+# Frame detection
+capture_on_change: true   # screenshot when the picture changes and settles (a new slide, the next bullet)
+change_threshold: 0.10    # share of the picture that must move at once to count as a change
+backup_interval: 12       # ...and a screenshot at least this often (video seconds) when it keeps moving
+frame_interval: 4         # seconds between frames where capture on change can't be used (DRM, other-site video)
+crop: slide               # off | bars: trim black borders | slide: also crop to a slide shown on a background
+image_width: 1024          # width screenshots are sent to Claude at...
+dense_image_width: 1920    # ...and those with small text, up to this (higher quality, ~3x the image tokens)
+dense_threshold: 0.6       # how much small detail counts as "small text" (see vnotes/frames.py _fine)
+skip_intro_outro: false    # leave out title, logo and end cards at the very start and end
+skip_course_repeats: false # leave out slides already shown in another lesson of the same course
+smart_ranking: true       # also rank screenshots by readable text and the speaker pointing at them
+min_frame_score:          # with smart_ranking: send only screenshots scoring this much (always the best 2 per section)
+min_on_screen: 6          # a visual must stay this long (seconds) to be considered
+dedupe_threshold: 6       # how different two frames must be to count as new
+max_height: 720           # download resolution

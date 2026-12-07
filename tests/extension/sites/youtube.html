@@ -1,0 +1,28 @@
+<!doctype html><title>How agents work - YouTube</title>
+<!-- Simulated YouTube watch page: the player draws captions itself and fetches /api/timedtext
+     (json3) only when CC is switched on. A 5-second ad plays first, with captions of its own. -->
+<style>body{margin:0;background:#0f0f0f;color:#eee;font-family:sans-serif}#movie_player{position:relative;width:960px;height:540px}
+video{width:100%;height:100%}.ytp-subtitles-button{position:absolute;right:8px;bottom:8px}</style>
+<div id="movie_player" class="html5-video-player ad-showing">
+  <video id="v" src="/ad.mp4"></video>
+  <button class="ytp-subtitles-button" aria-pressed="false" title="Subtitles/closed captions">CC</button>
+</div>
+<h1>How agents work</h1>
+<script>
+const player = document.getElementById("movie_player"), v = document.getElementById("v");
+const cc = document.querySelector(".ytp-subtitles-button");
+let videoId = "AD0000000xy";
+const load = () => fetch(`/api/timedtext?v=${videoId}&caps=asr&xoaf=5&hl=en&ip=0.0.0.0&lang=en&kind=asr&fmt=json3&xorb=2&pot=Mlt_es-Q&c=WEB`);
+cc.onclick = () => {
+  const on = cc.getAttribute("aria-pressed") !== "true";
+  cc.setAttribute("aria-pressed", String(on));
+  if (on) load();
+};
+// The ad: plays for 5 s, then the real video starts in the same element.
+setTimeout(() => {
+  player.classList.remove("ad-showing");
+  videoId = "abc123XYZ_0";
+  v.src = "/clip.mp4";
+  v.play();
+}, 5000);
+</script>

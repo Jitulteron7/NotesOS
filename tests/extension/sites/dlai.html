@@ -1,0 +1,31 @@
+<!doctype html><html><head><title>Agentic AI - DeepLearning.AI</title></head>
+<body style="margin:0;font-family:sans-serif;background:#111;color:#eee">
+<main style="padding:24px"><h1>Quick Guide &amp; Tips</h1>
+<fake-player></fake-player></main>
+<script>
+  // Modelled on the real lesson page (checked Dec 2026): subtitle <track>s in four languages that
+  // point at HLS playlists (Chrome can't load them as tracks), and a player that switches any track
+  // the page turns on straight back off. Kept inside shadow DOM to also cover <mux-player>-style players.
+  const SUB = "https://video.deeplearning.ai/Course/agentic_01/subtitle";
+  customElements.define("fake-player", class extends HTMLElement {
+    connectedCallback() {
+      const root = this.attachShadow({ mode: "open" });
+      root.innerHTML = `<div style="width:960px"><video controls style="width:960px;height:540px;background:#000"
+        src="/media/clip.mp4" crossorigin="anonymous">
+        <track kind="subtitles" srclang="es-ES" label="Español" src="${SUB}/spa/agentic_01-spa.m3u8">
+        <track kind="subtitles" srclang="en-US" label="English" src="${SUB}/en/123/agentic_01_en_vtt.m3u8">
+        <track kind="subtitles" srclang="ja-JP" label="Japanese" src="${SUB}/jp/agentic_01_jp_vtt.m3u8">
+      </video></div>`;
+      const v = root.querySelector("video");
+      v.textTracks.addEventListener("change", () => {
+        for (const t of v.textTracks) if (t.mode !== "disabled") t.mode = "disabled";
+      });
+    }
+  });
+  fetch("/media/thumbs.vtt"); // a thumbnail-sprite track: must be ignored
+  // The viewer turned on Spanish subtitles: that file must not be mixed into the transcript.
+  setTimeout(() => fetch(`${SUB}/spa/agentic_01-spa.vtt`), 3000);
+  // A chapter-titles file with a neutral name (seen on a real lesson): must not count as captions.
+  fetch("https://video.deeplearning.ai/Course/agentic_01/meta/en/agentic_01_en_marks.vtt");
+</script>
+</body></html>

@@ -1,0 +1,139 @@
+# vnotes
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+Turn a YouTube video or a local video file into Markdown study notes, with screenshots of the slides and visuals that matter.
+
+> **Status:** early (0.x). It works day to day, but flags and settings may still change. Notes are written by Claude, so you need an Anthropic API key or Claude on Google Cloud Vertex AI.
+>
+> **Personal study only.** Downloading from YouTube is against YouTube's terms of service, and course sites have their own terms. Don't share notes or screenshots made from paid courses. See [PRIVACY.md](PRIVACY.md) for what is sent where.
+
+## Setup
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e .
+export ANTHROPIC_API_KEY=sk-ant-...      # https://platform.claude.com
+```
+
+Needs `ffmpeg` on your PATH (`brew install ffmpeg`).
+
+Optional: `tesseract` (`brew install tesseract`) improves which screenshots are picked.
+
+To use Claude through Google Cloud Vertex AI instead of an API key, set `provider: vertex` and `vertex_credentials: /path/to/service-account.json` in `config.yaml` (see `config.example.yaml`).
+
+### With Docker
+
+The image has Python, `ffmpeg` and `tesseract` in it, so the only thing to install is Docker. It runs the backend (the CLI and `vnotes serve`); the Chrome extension still runs in your browser.
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...        # or put it in a .env file next to docker-compose.yml
+docker compose up -d --build               # starts vnotes serve on http://127.0.0.1:8765
+docker compose logs vnotes                 # shows the token for the extension
+docker compose run --rm vnotes "https://www.youtube.com/watch?v=VIDEO_ID"
+docker compose run --rm vnotes lecture.mp4 # a video in this folder
+```
+
+Stop a native `vnotes serve` first: both use port 8765. This folder is mounted at `/data` in the container, so `config.yaml`, `jobs/` and `notes/` are the same ones a native install uses, and paths to videos must be inside this folder. For Vertex AI, put the service-account file in `secrets/` (gitignored) and set `vertex_credentials: secrets/<file>.json` in `config.yaml`. On Linux, the container writes files as user id 1000.
+
+To deploy the server elsewhere, run the same image with `--host 0.0.0.0`, a volume for `/data`, and HTTPS in front of it. Add the server's domain to `allowed_hosts` in `config.yaml` and set the extension's server URL to it. See [SECURITY.md](SECURITY.md).
+
+## Use
+
+```bash
+.venv/bin/vnotes "https://www.youtube.com/watch?v=VIDEO_ID"
+.venv/bin/vnotes ~/Movies/lecture.mp4 --style cheatsheet
+.venv/bin/vnotes url1 url2 file.mp4            # several at once
+```
+
+Output goes to `notes/<video-title>/`:
+
+- `notes.html` (format `book`): a reader with one chapter per screen, a contents sidebar, Previous/Next (or ← →), and read chapters ticked off.
+- `notes.md`: everything in one file: TL;DR, key takeaways, contents, chapters with screenshots, glossary, review questions. Timestamps link to that moment on YouTube.
+- `images/`: the screenshots used in the notes.
+- `flashcards.tsv`: review questions and glossary terms; import into Anki with File → Import.
+
+Copy `config.example.yaml` to `config.yaml` to change defaults. Useful flags:
+
+| Flag | What it does |
+|---|---|
+| `--format book,page,markdown,chapters-md` | How to read the notes (one or several; default `book`) |
+| `--chapters time\|topic` | Chapters by time/YouTube chapters, or grouped by topic by Claude |
+| `--style study\|summary\|cheatsheet` | How detailed the notes are |
+| `--screenshots off\|slides\|important` | Which visuals to keep |
+| `--notes-language English` | Write notes in another language |
+| `--section-minutes 5` | Smaller sections = more detail |
+| `--redo-notes` | Keep the download and transcript, rewrite the notes |
+| `--fresh` | Start this video from scratch |
+
+## Lessons you watch in the browser (Udemy, Coursera, …)
+
+For courses you can't download, the Chrome extension in `extension/` sends screenshots and captions while you watch, and a local server turns each lesson into the same notes. Design and roadmap: `docs/design/live-capture-plan.md`.
+
+1. Start the server and keep it running: `.venv/bin/vnotes serve` (prints a token).
+2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder.
+3. In the extension's **Options**, paste the token and click **Save and test**.
+4. Play a lesson. A card asks **Make notes from this video?** Click **Start** (or **Always on this site**). A pill shows it's recording; when the video ends, or you click **Make notes now**, the notes are made and **Open notes** appears. Moving on to the next lesson keeps recording.
+
+The extension reads the captions the player has already loaded (its subtitle track, or the caption file it downloads) and takes a screenshot whenever the picture changes and settles (a new slide, the next bullet, code after it stops scrolling), read from the video itself at full size. Where the page can't read the video's pixels (DRM, video from another site), it screenshots the tab every 4 seconds of video instead. On Udemy, Coursera and DeepLearning.AI it also names the course, so lessons are grouped in `notes/<course>/`. Pages that were open before you installed the extension need a reload.
+
+When two or more lessons of a course have notes, `vnotes serve` also keeps a course book at `notes/<course>/index.html`: every finished lesson in the order you watched it, with a course overview, one merged glossary and review questions across lessons (the popup's **Course book** button opens it). To build it yourself:
+
+```bash
+.venv/bin/vnotes course                   # list courses
+.venv/bin/vnotes course "machine learning" # build that course's book (name or part of it)
+```
+
+If a lesson has no captions at all, the extension records the video's sound instead (only that video, never the microphone), in pieces tied to the video time, and `vnotes serve` transcribes it with Whisper on your Mac. If a player won't give its sound to the page, click the vnotes toolbar button once on that tab and Chrome lets the extension record the tab's sound instead (Chrome then shows its "sharing this tab" marker).
+
+```bash
+.venv/bin/vnotes finish cap-1a2b3c4d5e6f   # rebuild notes for a captured lesson by hand
+```
+
+Captured lessons are saved in `jobs/cap-<id>/`. Their notes go to `notes/<course>/<lesson>/`. The server listens only on your own machine (unless you deploy it, see Docker above), and every request except `/health` and `/notes` needs the token in `~/.vnotes/token`.
+
+## How it works
+
+1. **Ingest**: downloads with yt-dlp (plus captions and chapters), or uses the local file.
+2. **Transcribe**: uses YouTube captions when available, otherwise Whisper runs locally.
+3. **Frames** (ranked also by readable text and the speaker pointing at the screen, `smart_ranking`, on by default; optional: `skip_intro_outro` and `skip_course_repeats` leave out title/end cards and slides already in another lesson of the course): takes a frame whenever the picture changes and settles (at least one every 12 s), groups identical frames, keeps visuals that stay on screen and have fine detail (slides, code, diagrams), sends those with small text to Claude at full size (up to 1920 px, the rest at 1024), and crops each to its content: black borders trimmed, and a slide shown beside a webcam box cut to just the slide (`crop: bars` or `off` in config.yaml to turn that down). A slide that builds up bullet by bullet is kept once, in its finished state.
+4. **Sections**: splits by YouTube chapters or every ~8 minutes. A video of 12 minutes or less is one section.
+5. **Notes**: each section's transcript and candidate frames go to Claude in parallel; Claude writes the notes and chooses which frames to include and where.
+6. **Overview**: one more call writes the TL;DR, takeaways, glossary and review questions. A one-section video gets these in the same call as its notes.
+
+Every step saves its result in `jobs/<video-id>/`. If a run stops, run the same command again and it continues where it left off. Each section's notes are saved under a fingerprint of what was sent to Claude, so when you capture more of a lesson only the sections that changed are written again.
+
+## What it costs
+
+Every Claude call is logged with its tokens and price in `jobs/<id>/usage.jsonl`. Each run ends with a line like `Claude: 3 calls · 41k in / 9k out · ≈ $0.35`, and the extension popup shows each lesson's cost.
+
+```bash
+.venv/bin/vnotes cost                      # every job, plus the total
+.venv/bin/vnotes cost cap-1a2b3c4d5e6f     # one job
+.venv/bin/vnotes cost "machine learning"   # one course (its lessons and course book)
+```
+
+Prices are Anthropic's list prices; Vertex AI bills separately and may differ. Set `prices:` in config.yaml for other rates. Before a job that would cost more than `cost_warn_usd` (default $5), the CLI asks first; the server logs a warning.
+
+**Half price for videos you don't need right away:** `vnotes <url or file> --batch` sends all sections as one batch to Anthropic's Message Batches API at 50% of the normal price. Most batches finish within an hour (at most 24 hours). You can stop with Ctrl-C and run the same command later: it picks the same batch up again. Vertex AI's Claude docs offer no batch API, so this needs an Anthropic API key (`ANTHROPIC_API_KEY`, or `ant auth login`), billed by Anthropic rather than Google Cloud. Normal runs keep using `provider`. Lessons from the extension never use batch.
+
+The course book is rebuilt after every finished lesson without calling Claude. A new course summary is written only when the course has grown a lot (5 more lessons, or 50% more), or when you click **Refresh course summary** in the popup or run `vnotes course`.
+
+## Development
+
+```bash
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/pre-commit install
+.venv/bin/python -m pytest       # unit tests, no Claude calls
+.venv/bin/ruff check .
+```
+
+The browser tests for the extension are in [tests/extension/](tests/extension/README.md). [docs/architecture.md](docs/architecture.md) maps each module to its job, and `docs/design/` has the plans behind the bigger features.
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get set up, and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately as described in [SECURITY.md](SECURITY.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE). Downloading from YouTube is against YouTube's terms of service; use vnotes for personal study only.

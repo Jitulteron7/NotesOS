@@ -1,0 +1,169 @@
+<title>Video Notes Generator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Fraunces:opsz,wght@9..144,600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: single reading column, pipeline stages as a numbered sequence (it is a real order), side notes as tables */
+:root{
+  --bg:#f6f7f9; --surface:#ffffff; --fg:#1b2230; --muted:#5a6475; --line:#dde2ea; --accent:#2f5bd3; --accent-soft:#e7edfc; --mark:#b4561a;
+  --display:"Fraunces",Georgia,serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#11151c;--surface:#181e28;--fg:#e4e8ef;--muted:#9aa4b5;--line:#2a3240;--accent:#8aa8ff;--accent-soft:#1f2a44;--mark:#e59a63;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11151c;--surface:#181e28;--fg:#e4e8ef;--muted:#9aa4b5;--line:#2a3240;--accent:#8aa8ff;--accent-soft:#1f2a44;--mark:#e59a63;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.6}
+.wrap{max-width:780px;margin:0 auto;padding-block:48px 80px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:40px}
+h1,h2{font-family:var(--display);text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:2.3rem} h2{font-size:1.5rem;margin-bottom:12px}
+h3{font-size:1.05rem;margin:0 0 4px}
+p{margin:0 0 10px} .lede{color:var(--muted);font-size:1.08rem;max-width:62ch}
+.eyebrow{font-family:var(--mono);font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+code,.mono{font-family:var(--mono);font-size:.88em}
+code{background:var(--accent-soft);padding:1px 5px;border-radius:4px}
+ol.stages{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:14px;counter-reset:s}
+ol.stages li{counter-increment:s;display:grid;grid-template-columns:44px 1fr;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px}
+ol.stages li::before{content:counter(s);font-family:var(--mono);font-weight:500;color:var(--accent);background:var(--accent-soft);width:32px;height:32px;border-radius:50%;display:grid;place-items:center}
+ol.stages li>div{min-width:0}
+.tool{color:var(--muted);font-size:.92rem}
+.tablebox{overflow-x:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.93rem}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:.8rem;letter-spacing:.05em;text-transform:uppercase}
+tr:last-child td{border-bottom:0}
+td.num{font-variant-numeric:tabular-nums;font-family:var(--mono)}
+pre.tree{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;overflow-x:auto;font-family:var(--mono);font-size:.85rem;line-height:1.55;margin:0}
+ul{margin:0;padding-left:20px} li{margin-bottom:6px}
+.note{border-left:3px solid var(--mark);padding:4px 0 4px 14px;color:var(--muted)}
+.phases{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.phase{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px}
+.phase .eyebrow{display:block;margin-bottom:4px}
+pre.mermaid{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto}
+</style>
+
+<div class="wrap">
+<header>
+  <span class="eyebrow">Project blueprint</span>
+  <h1>Video Notes Generator</h1>
+  <p class="lede">Give it a YouTube link or an MP4. It transcribes the talk, finds the slides and on-screen moments that matter, and writes structured Markdown notes with those screenshots placed where they belong, each linked back to its timestamp.</p>
+</header>
+
+<section>
+  <h2>How it works</h2>
+<pre class="mermaid">
+flowchart LR
+  A[YouTube URL / MP4] --> B[Ingest]
+  B --> C[Transcript with timestamps]
+  B --> D[Candidate frames]
+  D --> E[Dedupe + slide filter]
+  C --> F[Chunk by time / topic]
+  E --> F
+  F --> G[Claude: notes + pick frames]
+  G --> H[Merge + summary + flashcards]
+  H --> I[Markdown + images]
+</pre>
+  <ol class="stages">
+    <li><div><h3>Ingest</h3><p>YouTube: download the video plus any existing captions and chapter markers. Local file: use as-is. Every job gets its own folder, keyed by a hash of the source.</p><p class="tool">yt-dlp · ffmpeg</p></div></li>
+    <li><div><h3>Transcribe</h3><p>Use the YouTube captions when they exist (free, instant). Otherwise extract audio and run speech-to-text with segment timestamps. Works offline on a Mac.</p><p class="tool">faster-whisper (or mlx-whisper on Apple Silicon)</p></div></li>
+    <li><div><h3>Find candidate frames</h3><p>Detect scene changes, plus a sample every ~10 s as a safety net. Slides change rarely and abruptly, so scene detection catches them well.</p><p class="tool">PySceneDetect or <code>ffmpeg select='gt(scene,0.3)'</code></p></div></li>
+    <li><div><h3>Filter and dedupe</h3><p>Drop near-duplicates with perceptual hashing, drop blurry or transition frames, and keep frames that stay on screen for a few seconds. Score each one for “slide-ness” (amount of text via OCR, low motion). This cuts hundreds of frames to a few dozen.</p><p class="tool">imagehash · OpenCV · Tesseract/EasyOCR</p></div></li>
+    <li><div><h3>Chunk</h3><p>Split the transcript into 5–10 minute sections (use YouTube chapters when available) and attach the candidate frames that fall inside each section.</p></div></li>
+    <li><div><h3>Write notes with Claude</h3><p>Send each chunk's transcript and its frames (as images) to Claude. It returns structured JSON: section title, notes, key points, and which frame IDs are worth keeping, with a caption and where to place them. Claude reads the slides, so notes can capture what was shown, not only what was said.</p><p class="tool">Anthropic Python SDK · <code>claude-opus-5-5</code> · structured outputs</p></div></li>
+    <li><div><h3>Merge and render</h3><p>A final pass writes the TL;DR, table of contents, key takeaways, glossary, and review questions. Output is one Markdown file plus an <code>images/</code> folder. Every heading links to <code>youtube.com/watch?v=…&amp;t=123</code>.</p><p class="tool">Jinja2 templates · optional HTML/PDF export</p></div></li>
+  </ol>
+</section>
+
+<section>
+  <h2>Making it reliable</h2>
+  <ul>
+    <li><strong>Resumable stages.</strong> Each stage writes its output to the job folder (<code>transcript.json</code>, <code>frames/</code>, <code>chunks/03.json</code>). Rerunning skips finished work, so a crash at minute 90 of a 2-hour video costs nothing.</li>
+    <li><strong>Chunking handles any length.</strong> A 3-hour lecture is just more chunks; no single call gets too big.</li>
+    <li><strong>Validated output.</strong> Claude returns JSON against a schema; invalid or refused responses are retried, and frame IDs are checked against real files.</li>
+    <li><strong>Retries and backoff</strong> on network and rate-limit errors (the SDK does this by default).</li>
+    <li><strong>Grounded notes.</strong> Prompt Claude to only write what the transcript or slide shows, and tag each point with its timestamp so you can verify.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Making it flexible</h2>
+  <div class="tablebox"><table>
+    <tr><th>Setting</th><th>Options</th></tr>
+    <tr><td>Source</td><td>YouTube URL, local MP4/MKV/MOV, a playlist, a folder of files</td></tr>
+    <tr><td>Transcriber</td><td>YouTube captions, local Whisper, hosted speech-to-text</td></tr>
+    <tr><td>Note style</td><td>Detailed study notes, short summary, cheat sheet, meeting minutes</td></tr>
+    <tr><td>Screenshots</td><td>Off, slides only, or any important visual; max per section</td></tr>
+    <tr><td>Output layout</td><td>Book reader, single page, Markdown only, or one Markdown file per chapter (pick one or several)</td></tr>
+    <tr><td>Chapters</td><td>By time / YouTube chapters, or grouped by topic by Claude</td></tr>
+    <tr><td>Language</td><td>Notes in the video's language or translated</td></tr>
+  </table></div>
+  <p class="note" style="margin-top:12px">Put these in a <code>config.yaml</code> with CLI flags that override it. Each stage sits behind a small interface, so swapping Whisper for another transcriber is one new class.</p>
+</section>
+
+<section>
+  <h2>Reading formats</h2>
+  <p>Long videos produce long notes, so you choose how to read them with <code>--format</code> (or <code>format:</code> in <code>config.yaml</code>). <code>notes.md</code> and <code>flashcards.tsv</code> are always written. Changing format reuses the saved notes and never calls Claude again.</p>
+  <div class="tablebox"><table>
+    <tr><th>Format</th><th>What you get</th><th>Good for</th></tr>
+    <tr><td class="mono">book</td><td><code>notes.html</code> as a reader: one chapter per screen, contents sidebar, Previous/Next and arrow keys, chapters ticked as read, reopens where you stopped</td><td>Studying a long video topic by topic (default)</td></tr>
+    <tr><td class="mono">page</td><td>Everything on one scrolling HTML page</td><td>Short videos, skimming, Ctrl+F</td></tr>
+    <tr><td class="mono">markdown</td><td><code>notes.md</code> only</td><td>Obsidian, Notion, your own tools</td></tr>
+    <tr><td class="mono">chapters-md</td><td><code>chapters/index.md</code> plus one file per chapter, linked with previous/next</td><td>Markdown apps, book-style</td></tr>
+  </table></div>
+  <p style="margin-top:12px">Chapters come from <code>--chapters</code>:</p>
+  <ul>
+    <li><strong><code>time</code></strong> (default): one chapter per section, cut at YouTube chapter markers or every ~8 minutes. No extra cost.</li>
+    <li><strong><code>topic</code></strong>: one small extra Claude call groups consecutive sections into chapters by subject, like a book. If the grouping comes back invalid, it falls back to <code>time</code>.</li>
+  </ul>
+  <p class="tool">Example: <code>vnotes lecture.mp4 --format book,markdown --chapters topic</code></p>
+</section>
+
+<section>
+  <h2>Helping you remember</h2>
+  <p>The forgetting problem is solved by review, not by notes alone. Have the final pass also produce:</p>
+  <ul>
+    <li>Five to fifteen review questions per video, exported as an Anki deck (<code>genanki</code>) for spaced repetition.</li>
+    <li>A one-paragraph TL;DR at the top so a later skim takes 30 seconds.</li>
+    <li>Later: a searchable library of all your notes (“what did that talk say about caching?”).</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Project layout</h2>
+<pre class="tree">video_notes_generator/
+├── pyproject.toml
+├── config.example.yaml
+├── vnotes/
+│   ├── cli.py            # vnotes &lt;url|file&gt; --style study --out notes/
+│   ├── pipeline.py       # runs stages, skips finished ones
+│   ├── ingest.py         # yt-dlp / local file
+│   ├── transcribe.py     # captions → whisper fallback
+│   ├── frames.py         # scene detect, dedupe, slide score
+│   ├── chunk.py
+│   ├── llm.py            # Claude calls, schemas, retries
+│   ├── render.py         # chapters → notes.md, chapter files, flashcards
+│   └── html.py           # book reader and single-page HTML
+├── jobs/                 # per-video cache (gitignored)
+└── notes/                # final output</pre>
+</section>
+
+<section>
+  <h2>Rough cost per hour of video</h2>
+  <div class="tablebox"><table>
+    <tr><th>Item</th><th>Estimate</th><th>Cost</th></tr>
+    <tr><td>Transcript input</td><td class="num">~15k tokens</td><td class="num">$0.06</td></tr>
+    <tr><td>~40 frames at ~1.5k tokens each</td><td class="num">~60k tokens</td><td class="num">$0.24</td></tr>
+    <tr><td>Notes output</td><td class="num">~10k tokens</td><td class="num">$0.20</td></tr>
+    <tr><td><strong>Total</strong></td><td></td><td class="num"><strong>≈ $0.50</strong></td></tr>
+  </table></div>
+  <p class="tool" style="margin-top:8px">Claude Opus 5.5 at $4 / $20 per million input/output tokens. Local Whisper is free. Batch API halves it for videos you don't need immediately.</p>
+</section>
+
+<section>
+  <h2>Build order</h2>
+  <div class="phases">
+    <div class="phase"><span class="eyebrow">Phase 1 · MVP</span>CLI: URL/MP4 → transcript → Claude → Markdown. No images yet. Proves the notes are good.</div>
+    <div class="phase"><span class="eyebrow">Phase 2 · Visuals</span>Frame extraction, dedupe, slide scoring, Claude picks and places screenshots.</div>
+    <div class="phase"><span class="eyebrow">Phase 3 · Polish</span>Caching/resume, config file, note styles, Anki export, reading formats (book, page, Markdown, per-chapter files) and topic chapters, playlists.</div>
+    <div class="phase"><span class="eyebrow">Phase 4 · UI</span>Small web app (FastAPI + simple page) with progress and a library of past notes.</div>
+  </div>
+</section>
+
+<p class="note">Downloading from YouTube with yt-dlp is fine for personal study but goes against YouTube's terms of service, so keep this for your own use.</p>
+</div>
