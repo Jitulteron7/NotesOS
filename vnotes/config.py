@@ -1,9 +1,16 @@
-"""Settings, loaded from config.yaml and overridden by CLI flags."""
+"""Settings, loaded from config.yaml and overridden by CLI flags.
+
+Lessons captured in the browser also take note-making overrides from
+~/.vnotes/note-settings.json (the extension's options page). Those never change
+config.yaml, and the CLI does not read them.
+"""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from types import UnionType
+from typing import Literal, Union, get_args, get_origin
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
@@ -110,3 +117,209 @@ class Config(BaseModel):
             raise ValueError("; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())) from None
         for key in data:
             setattr(self, key, getattr(merged, key))
+
+
+# ---------- Note settings the extension's options page can change ----------
+
+NOTE_SETTINGS_PATH = Path.home() / ".vnotes" / "note-settings.json"
+
+# Settings that change the cached screenshots or transcript. A change rebuilds those files;
+# Claude's notes stay cached per section (see pipeline.run_captured).
+CAPTURE_INPUT_SETTINGS = (
+    "screenshots", "crop", "skip_intro_outro", "skip_course_repeats",
+    "max_frames_per_section", "min_on_screen", "whisper_model",
+)
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One row of the extension's note settings. `choices` overrides what the type already lists
+    (whisper_model is a plain string). `suggest` offers known model ids but still allows any text.
+    `empty` is how a blank value is described ("same as the video")."""
+
+    key: str
+    label: str
+    group: Literal["main", "advanced"]
+    hint: str = ""
+    step: float | None = None
+    choices: tuple[str, ...] | None = None
+    suggest: bool = False
+    empty: str = ""
+
+
+NOTE_SETTINGS = (
+    Setting("style", "Note style", "main"),
+    Setting("screenshots", "Screenshots", "main"),
+    Setting("format", "Output format", "main", "notes.md and flashcards.tsv are always written"),
+    Setting("chapters", "Chapters", "main"),
+    Setting("section_minutes", "Section length (minutes)", "main", "Smaller sections mean more detail", step=1),
+    Setting("notes_language", "Notes language", "main", empty="same as the video"),
+    Setting("whisper_model", "Whisper model", "main", "Only used when a lesson has no captions",
+            choices=("tiny", "base", "small", "medium", "large-v3")),
+    Setting("model", "Claude model", "main", suggest=True),
+    Setting("effort", "Effort", "main", "Higher costs more"),
+)
+
+ADVANCED_SETTINGS = (
+    Setting("max_frames_per_section", "Max screenshots per section", "advanced", step=1),
+    Setting("crop", "Crop", "advanced"),
+    Setting("min_on_screen", "Minimum time on screen (seconds)", "advanced", step=1),
+    Setting("min_frame_score", "Minimum screenshot score", "advanced", step=0.1, empty="none"),
+    Setting("cost_warn_usd", "Cost warning ($)", "advanced", "0 = never warn", step=1),
+    Setting("smart_ranking", "Smart ranking", "advanced"),
+    Setting("use_chapters", "Use YouTube chapters", "advanced"),
+    Setting("skip_intro_outro", "Skip intro and outro cards", "advanced"),
+    Setting("skip_course_repeats", "Skip slides repeated across the course", "advanced"),
+)
+
+ALL_NOTE_SETTINGS = NOTE_SETTINGS + ADVANCED_SETTINGS
+
+
+def allowed_setting_keys() -> set[str]:
+    return {s.key for s in ALL_NOTE_SETTINGS}
+
+
+def with_overrides(cfg: "Config", overrides: dict) -> "Config":
+    """A copy of `cfg` with `overrides` applied. Raises ValueError when a value is not allowed.
+    None is kept (it clears an optional setting); `Config.update` drops None, so this sets fields directly
+    after validating the merged result."""
+    data = {k: v for k, v in overrides.items() if k in allowed_setting_keys()}
+    copied = cfg.model_copy(deep=True)
+    if not data:
+        return copied
+    try:
+        merged = copied.model_validate({**copied.model_dump(), **data})
+    except ValidationError as e:
+        raise ValueError("; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())) from None
+    for key in data:
+        setattr(copied, key, getattr(merged, key))
+    return copied
+
+
+def read_note_overrides(path: Path | None = None) -> dict:
+    """The saved overrides, or {} when the file is absent. Raises ValueError when it isn't an object."""
+    path = path or NOTE_SETTINGS_PATH
+    if not path.exists():
+        return {}
+    from .util import read_json
+
+    data = read_json(path)
+    if not isinstance(data, dict):
+        raise ValueError("Note settings file is not an object")
+    return data
+
+
+def save_note_overrides(cfg: "Config", incoming: dict, path: Path | None = None) -> dict:
+    """Merge `incoming` into the saved overrides and write them.
+
+    A value equal to `cfg` (config.yaml, or the built-in default) is dropped, so the file holds
+    only what the user changed. Unknown keys and bad values raise ValueError. Returns the saved overrides.
+    """
+    unknown = sorted(set(incoming) - allowed_setting_keys())
+    if unknown:
+        raise ValueError("Unknown setting: " + ", ".join(unknown))
+    path = path or NOTE_SETTINGS_PATH
+    trial = {k: v for k, v in read_note_overrides(path).items() if k in allowed_setting_keys()}
+    for key, value in incoming.items():
+        if value == "" and _is_optional(Config.model_fields[key].annotation):
+            value = None
+        trial[key] = value
+    merged = with_overrides(cfg, trial)
+    saved = {}
+    for key in allowed_setting_keys():
+        if key not in trial:
+            continue
+        value = getattr(merged, key)
+        if value != getattr(cfg, key):
+            saved[key] = value
+    from .util import write_json
+
+    if saved:
+        write_json(path, saved)
+    elif path.exists():
+        path.unlink()
+    return saved
+
+
+def lesson_snapshot(cfg: "Config", path: Path | None = None) -> dict:
+    """Every note setting as it will be used for the next lesson, overrides included."""
+    merged = with_overrides(cfg, {k: v for k, v in read_note_overrides(path).items() if k in allowed_setting_keys()})
+    return {s.key: getattr(merged, s.key) for s in ALL_NOTE_SETTINGS}
+
+
+def config_from_snapshot(cfg: "Config", snapshot: dict | None) -> "Config":
+    """The config a lesson was finished with. Without a snapshot, a copy of `cfg`."""
+    if not snapshot:
+        return cfg.model_copy(deep=True)
+    return with_overrides(cfg, snapshot)
+
+
+def note_summary(values: dict) -> str:
+    """One line for the popup: "Cheatsheet · book + page · English · high effort"."""
+    style = {"study": "Study", "summary": "Summary", "cheatsheet": "Cheatsheet"}.get(values.get("style"), "")
+    formats = values.get("format") or []
+    parts = [style, " + ".join(formats) if isinstance(formats, list) else ""]
+    if values.get("notes_language"):
+        parts.append(str(values["notes_language"]))
+    if values.get("effort"):
+        parts.append(f"{values['effort']} effort")
+    return " · ".join(p for p in parts if p)
+
+
+def describe_settings(cfg: "Config", path: Path | None = None) -> dict:
+    """What GET /settings returns: each setting, its choices, the server default and the effective value."""
+    raw = {k: v for k, v in read_note_overrides(path).items() if k in allowed_setting_keys()}
+    merged = with_overrides(cfg, raw)
+    from . import usage
+
+    settings = [_describe(s, cfg, merged, raw, list(usage.PRICES)) for s in ALL_NOTE_SETTINGS]
+    return {"summary": note_summary(lesson_snapshot(cfg, path)), "settings": settings}
+
+
+def _describe(spec: Setting, base: "Config", merged: "Config", raw: dict, models: list[str]) -> dict:
+    control, choices, optional = _control(Config.model_fields[spec.key].annotation, spec)
+    default, value = getattr(base, spec.key), getattr(merged, spec.key)
+    return {
+        "key": spec.key,
+        "label": spec.label,
+        "group": spec.group,
+        "hint": spec.hint,
+        "empty": spec.empty,
+        "control": control,
+        "choices": choices,
+        "suggestions": models if spec.suggest else None,
+        "step": spec.step,
+        "nullable": optional,
+        "default": default,
+        "value": value,
+        "overridden": spec.key in raw and value != default,
+    }
+
+
+def _is_optional(annotation) -> bool:
+    origin = get_origin(annotation)
+    if origin is Union or origin is UnionType:
+        return type(None) in get_args(annotation)
+    return False
+
+
+def _control(annotation, spec: Setting) -> tuple[str, list[str] | None, bool]:
+    """(control, choices, nullable) for one field. `spec.choices` wins over the type."""
+    optional = _is_optional(annotation)
+    bare = annotation
+    if optional:
+        bare = next(a for a in get_args(annotation) if a is not type(None))
+    if spec.choices:
+        return "select", list(spec.choices), optional
+    origin = get_origin(bare)
+    if origin is Literal:
+        return "select", list(get_args(bare)), optional
+    if origin is list:
+        inner = get_args(bare)[0]
+        if get_origin(inner) is Literal:
+            return "checks", list(get_args(inner)), optional
+    if bare is bool:
+        return "checkbox", None, False
+    if bare in (int, float):
+        return "number", None, optional
+    return "text", None, optional

@@ -5,6 +5,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Added
+- Note settings in the extension's options page (style, format, language, model and the rest). Saved in `~/.vnotes/note-settings.json` and used for lessons captured in the browser. The popup can remake a lesson with the current settings.
 - Docker image and `docker-compose.yml` for the CLI and the capture server.
 - `vnotes serve --host`, and the `capture_host` and `allowed_hosts` settings, so the server can run in a container or on a server.
 - Open-source project files: license (MIT), contributing guide, code of conduct, security and privacy policies, CI.

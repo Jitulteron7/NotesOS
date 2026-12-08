@@ -72,7 +72,7 @@ For courses you can't download, the Chrome extension in `extension/` sends scree
 
 1. Start the server and keep it running: `.venv/bin/vnotes serve` (prints a token).
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder.
-3. In the extension's **Options**, paste the token and click **Save and test**.
+3. In the extension's **Options**, paste the token and click **Save and test**. The same page has **Note settings**: style, format, language, model and the rest of the note options. What you save there is the default for every lesson you capture. It is stored in `~/.vnotes/note-settings.json` on the machine running the server, and anything you leave alone keeps following `config.yaml`. The command line is unchanged.
 4. Play a lesson. A card asks **Make notes from this video?** Click **Start** (or **Always on this site**). A pill shows it's recording; when the video ends, or you click **Make notes now**, the notes are made and **Open notes** appears. Moving on to the next lesson keeps recording.
 
 The extension reads the captions the player has already loaded (its subtitle track, or the caption file it downloads) and takes a screenshot whenever the picture changes and settles (a new slide, the next bullet, code after it stops scrolling), read from the video itself at full size. Where the page can't read the video's pixels (DRM, video from another site), it screenshots the tab every 4 seconds of video instead. On Udemy, Coursera and DeepLearning.AI it also names the course, so lessons are grouped in `notes/<course>/`. Pages that were open before you installed the extension need a reload.

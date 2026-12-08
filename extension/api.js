@@ -56,6 +56,16 @@ export async function checkServer() {
   }
 }
 
+/** The note defaults saved on the server: { summary, settings: [...] }. */
+export function getSettings() {
+  return api("/settings");
+}
+
+/** Save note defaults. A value equal to the server's config.yaml is dropped, not stored. */
+export function saveSettings(settings) {
+  return api("/settings", { method: "PUT", json: settings });
+}
+
 export async function notesLink(status) {
   if (!status?.notes_url) return null;
   return baseUrl((await settings()).server) + status.notes_url;

@@ -1,27 +1,242 @@
-:root { color-scheme: light dark; --fg: #111827; --muted: #6b7280; --bg: #fff; --line: #e5e7eb;
-        --soft: #f3f4f6; --blue: #2563eb; --red: #dc2626; --green: #16a34a; }
-@media (prefers-color-scheme: dark) {
-  :root { --fg: #f3f4f6; --muted: #9ca3af; --bg: #1f2937; --line: #374151; --soft: #374151; }
+/* shadcn/ui look in plain CSS (the extension has no build step, so no React or Tailwind).
+   Neutrals are zinc; the accent is the sky palette, with sky-500 as the theme colour. */
+:root {
+  color-scheme: light dark;
+  /* sky palette (sampled from the chosen theme; sky-500 is the selected one) */
+  --sky-50: #f4f9ff; --sky-100: #dbf2ff; --sky-200: #b4e5ff; --sky-300: #7fd4fb; --sky-400: #39bbf7;
+  --sky-500: #02a2ec; --sky-600: #0085ca; --sky-700: #0069a2; --sky-800: #015a86; --sky-900: #13496f;
+  --sky-950: #072f49;
+
+  --background: #ffffff;
+  --foreground: #09090b;
+  --card: #ffffff;
+  --primary: var(--sky-500);
+  --primary-hover: var(--sky-600);
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted-bg: #f4f4f5;
+  --muted-foreground: #71717a;
+  --accent: #f4f4f5;
+  --accent-soft: var(--sky-100);
+  --accent-soft-fg: var(--sky-700);
+  --link: var(--sky-600);
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --ring: var(--sky-500);
+  --destructive: #ef4444;
+  --success: #16a34a;
+  --warning-fg: #b45309;
+  --warning-bg: #fffbeb;
+  --warning-border: #fde68a;
+  --radius: 8px;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .05);
+  --shadow: 0 1px 3px rgba(0, 0, 0, .1), 0 1px 2px -1px rgba(0, 0, 0, .1);
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fafafa' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  /* Older names, still used in inline styles. */
+  --fg: var(--foreground);
+  --bg: var(--background);
+  --muted: var(--muted-foreground);
+  --line: var(--border);
+  --soft: var(--secondary);
+  --blue: var(--primary);
+  --red: var(--destructive);
+  --green: var(--success);
 }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #191919;
+    --foreground: #fafafa;
+    --card: #191919;
+    --primary: var(--sky-500);
+    --primary-hover: var(--sky-400);
+    --primary-foreground: #ffffff;
+    --accent-soft: rgba(2, 162, 236, .18);
+    --accent-soft-fg: var(--sky-300);
+    --link: var(--sky-400);
+    --secondary: #27272a;
+    --secondary-foreground: #fafafa;
+    --muted-bg: #27272a;
+    --muted-foreground: #a1a1aa;
+    --accent: #27272a;
+    --border: #27272a;
+    --input: #27272a;
+    --ring: var(--sky-500);
+    --destructive: #f87171;
+    --success: #22c55e;
+    --warning-fg: #fbbf24;
+    --warning-bg: rgba(245, 158, 11, .1);
+    --warning-border: rgba(245, 158, 11, .3);
+    --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2318181b' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+}
+
 * { box-sizing: border-box; }
-body { margin: 0; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-       color: var(--fg); background: var(--bg); }
-h1 { font-size: 15px; margin: 0 0 10px; }
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 16px 0 6px; }
-.muted { color: var(--muted); }
+body {
+  margin: 0;
+  font: 13px/1.5 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--foreground);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+}
+h1 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 6px; }
+h2 { font-size: 12px; font-weight: 500; color: var(--muted-foreground); margin: 16px 0 8px; }
+p { margin: 0 0 8px; }
+a { color: var(--link); text-underline-offset: 3px; }
+.muted { color: var(--muted-foreground); }
 .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-button { font: inherit; font-size: 12px; font-weight: 500; border: 0; border-radius: 8px; padding: 6px 10px;
-         background: var(--soft); color: var(--fg); cursor: pointer; }
-button.primary { background: var(--blue); color: #fff; }
-button:disabled { opacity: .5; cursor: default; }
-input[type=text], input[type=password] { width: 100%; font: inherit; padding: 7px 9px; border-radius: 8px;
-         border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
-.dot.ok { background: var(--green); } .dot.rec { background: var(--red); } .dot.bad { background: var(--red); }
-.card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-.list { list-style: none; margin: 0; padding: 0; }
-.list li { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 6px 0;
-           border-top: 1px solid var(--line); }
-.list li:first-child { border-top: 0; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-code { background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+code {
+  font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--muted-bg); padding: 1px 5px; border-radius: 4px;
+}
+
+/* Button: "outline" by default, .primary is shadcn's "default", .ghost has no border. */
+button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 32px; padding: 0 12px; white-space: nowrap;
+  font: inherit; font-size: 12px; font-weight: 500;
+  color: var(--foreground); background: var(--background);
+  border: 1px solid var(--input); border-radius: var(--radius);
+  box-shadow: var(--shadow-sm); cursor: pointer;
+  transition: background-color .15s, color .15s, border-color .15s;
+}
+button:hover { background: var(--accent); }
+button.primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+button.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+button.ghost { border-color: transparent; box-shadow: none; background: transparent; }
+button.ghost:hover { background: var(--accent); }
+button:disabled { opacity: .5; pointer-events: none; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible {
+  outline: none; box-shadow: 0 0 0 1px var(--background), 0 0 0 3px var(--ring);
+}
+
+/* Input and select */
+input[type=text], input[type=password], input[type=number], select {
+  width: 100%; height: 36px; padding: 0 12px;
+  font: inherit; font-size: 13px;
+  color: var(--foreground); background: transparent;
+  border: 1px solid var(--input); border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  transition: border-color .15s, box-shadow .15s;
+}
+input::placeholder { color: var(--muted-foreground); }
+select {
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+  padding-right: 32px;
+  background: var(--chevron) no-repeat right 10px center / 16px;
+}
+select option { background: var(--background); color: var(--foreground); }
+
+/* Checkbox */
+input[type=checkbox] {
+  appearance: none; -webkit-appearance: none; flex: none;
+  width: 16px; height: 16px; margin: 0;
+  border: 1px solid var(--primary); border-radius: 4px;
+  background: transparent; box-shadow: var(--shadow-sm); cursor: pointer;
+}
+input[type=checkbox]:checked { background: var(--primary) var(--check) no-repeat center / 12px; }
+
+/* Switch: a checkbox with class "switch" */
+input[type=checkbox].switch {
+  position: relative; width: 36px; height: 20px;
+  border: 2px solid transparent; border-radius: 999px;
+  background: var(--input); transition: background-color .15s;
+}
+input[type=checkbox].switch::before {
+  content: ""; position: absolute; top: 0; left: 0;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--background); box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+  transition: transform .15s;
+}
+input[type=checkbox].switch:checked { background: var(--primary); }
+input[type=checkbox].switch:checked::before { transform: translateX(16px); }
+
+/* Status dot */
+.dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--muted-foreground); margin-right: 6px; vertical-align: 1px;
+}
+.dot.ok { background: var(--success); }
+.dot.rec, .dot.bad { background: var(--destructive); }
+.dot.rec { box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 20%, transparent); }
+
+/* Card */
+.card {
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  padding: 12px; box-shadow: var(--shadow);
+}
+.card > div + div { margin-top: 2px; }
+
+/* List */
+.list { list-style: none; margin: 0; padding: 0; }
+.list li {
+  display: flex; gap: 8px; align-items: center; justify-content: space-between;
+  padding: 8px 0; border-top: 1px solid var(--border);
+}
+.list li:first-child { border-top: 0; }
+
+/* Form fields */
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field.full { grid-column: 1 / -1; }
+label.f { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; line-height: 1; }
+.hint { font-size: 12px; color: var(--muted-foreground); line-height: 1.4; }
+.hint + .hint { margin-top: -4px; }
+.checks { display: flex; gap: 16px; flex-wrap: wrap; padding: 4px 0; }
+.checks label, .toggle { display: flex; align-items: center; gap: 8px; font-weight: 500; cursor: pointer; }
+
+/* Badge: "changed" */
+.tag {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
+  font-size: 11px; font-weight: 600; line-height: 1;
+  color: var(--accent-soft-fg); background: var(--accent-soft);
+  border: 1px solid transparent; border-radius: 6px;
+}
+
+/* Accordion */
+details { border: 1px solid var(--border); border-radius: var(--radius); margin-top: 20px; }
+summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 12px 14px; font-weight: 500; cursor: pointer; list-style: none; border-radius: var(--radius);
+}
+summary::-webkit-details-marker { display: none; }
+summary::after {
+  content: ""; width: 16px; height: 16px; flex: none;
+  background: var(--chevron) no-repeat center / 16px; transition: transform .2s;
+}
+details[open] summary::after { transform: rotate(180deg); }
+summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+summary .muted { font-weight: 400; margin-right: auto; }
+details > .fields { padding: 4px 14px 16px; }
+
+/* Alert */
+.warn {
+  font-size: 12px; color: var(--warning-fg);
+  background: var(--warning-bg); border: 1px solid var(--warning-border);
+  border-radius: var(--radius); padding: 8px 12px;
+}
+
+/* Footers and bars */
+.savebar {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border);
+}
+.summaryline {
+  display: flex; justify-content: space-between; gap: 8px; align-items: center;
+  margin-top: 8px; padding: 8px 10px; font-size: 12px;
+  color: var(--muted-foreground); background: var(--muted-bg); border-radius: var(--radius);
+}
+.summaryline a { color: var(--link); font-weight: 500; white-space: nowrap; text-decoration: underline; }
+
+/* Options page panels (shadcn Card with header, content and footer) */
+.panel {
+  background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow); padding: 24px; margin-top: 20px;
+}
+.panel > h2 { font-size: 16px; font-weight: 600; letter-spacing: -.01em; color: var(--foreground); margin: 0 0 4px; }
+.panel > h2 + p { color: var(--muted-foreground); margin-bottom: 20px; }
+.stack { display: flex; flex-direction: column; gap: 16px; }

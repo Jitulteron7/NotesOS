@@ -7,6 +7,7 @@ vnotes has no servers of its own and collects nothing about you. It runs on your
 - Videos, transcripts, screenshots and notes, in `jobs/` and `notes/`.
 - Sound recorded from a lesson with no captions, transcribed locally with Whisper.
 - The extension token, in `~/.vnotes/token` and in Chrome's extension storage.
+- Note defaults you set in the extension's options, in `~/.vnotes/note-settings.json` on the machine running the server. They are not stored in Chrome sync.
 - Text read from screenshots with tesseract.
 
 ## What is sent to Claude

@@ -9,6 +9,7 @@ extension's options page asks for it once).
 from __future__ import annotations
 
 import io
+import json
 import re
 import secrets
 import threading
@@ -17,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -25,7 +26,15 @@ from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
 from . import usage
-from .config import Config
+from .config import (
+    NOTE_SETTINGS_PATH,
+    Config,
+    config_from_snapshot,
+    describe_settings,
+    lesson_snapshot,
+    note_summary,
+    save_note_overrides,
+)
 from .ingest import Source, capture_job_id
 from .util import log, read_json, write_json
 
@@ -83,10 +92,12 @@ class CaptionsIn(BaseModel):
 
 # ---------- App ----------
 
-def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None) -> FastAPI:
+def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
+               settings_path: Path | None = None) -> FastAPI:
     """`allowed_hosts` guards against DNS rebinding: a web page can't reach us under another name."""
     port = cfg.capture_port
     hosts = allowed_hosts or {f"127.0.0.1:{port}", f"localhost:{port}", *cfg.allowed_hosts}
+    settings_path = settings_path or NOTE_SETTINGS_PATH
     jobs_dir = cfg.jobs_dir
     output_dir = cfg.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -94,7 +105,7 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None) -
     app = FastAPI(title="vnotes capture server", docs_url=None, redoc_url=None, openapi_url=None)
     # The extension's service worker calls us; ordinary web pages may not read our responses.
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"^chrome-extension://[a-p]{32}$",
-                       allow_methods=["GET", "POST"], allow_headers=["X-Vnotes-Token", "Content-Type"])
+                       allow_methods=["GET", "POST", "PUT"], allow_headers=["X-Vnotes-Token", "Content-Type"])
 
     @app.middleware("http")
     async def check_host(request: Request, call_next):
@@ -106,7 +117,7 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None) -
         if not x_vnotes_token or not secrets.compare_digest(x_vnotes_token, token):
             raise HTTPException(401, "Missing or wrong token. Copy it from ~/.vnotes/token into the extension's options.")
 
-    runner = _Runner(cfg)
+    runner = _Runner(cfg, settings_path)
 
     def job_dir_for(job_id: str) -> Path:
         if not JOB_RE.match(job_id):
@@ -145,6 +156,9 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None) -
             book = output_dir / slugify(src["course"]) / "index.html"
             out["course_url"] = f"/notes/{slugify(src['course'])}/index.html" if book.exists() else None
             out["course_refreshing"] = runner.is_running("course:" + slugify(src["course"]))
+        saved = job_dir / "settings.json"
+        if saved.exists():
+            out["note_summary"] = note_summary(read_json(saved))  # how this lesson's notes were made
         if out["notes_path"]:
             try:
                 rel = Path(out["notes_path"]).resolve().relative_to(output_dir.resolve())
@@ -157,6 +171,27 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None) -
     def health(x_vnotes_token: str | None = Header(default=None)):
         ok = bool(x_vnotes_token) and secrets.compare_digest(x_vnotes_token, token)
         return {"ok": True, "app": "vnotes", "authorized": ok}
+
+    def note_settings_or_422():
+        try:
+            return describe_settings(cfg, settings_path)
+        except (ValueError, OSError, json.JSONDecodeError) as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.get("/settings", dependencies=[Depends(auth)])
+    def get_settings():
+        """The note defaults the options page shows, built from Config so new choices appear on their own."""
+        return note_settings_or_422()
+
+    @app.put("/settings", dependencies=[Depends(auth)])
+    def put_settings(body: dict = Body(...)):
+        """Save the overrides. A value equal to the server's config.yaml is forgotten, not stored."""
+        try:
+            save_note_overrides(cfg, body, settings_path)
+        except (ValueError, OSError, json.JSONDecodeError) as e:
+            raise HTTPException(422, str(e)) from None
+        log("Note settings updated")
+        return note_settings_or_422()
 
     @app.get("/sessions", dependencies=[Depends(auth)])
     def list_sessions():
@@ -280,9 +315,10 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None) -
         return {"ok": True, "t": t}
 
     @app.post("/sessions/{job_id}/finish", dependencies=[Depends(auth)], status_code=202)
-    def finish(job_id: str):
+    def finish(job_id: str, redo: bool = False):
+        """Copy the current note defaults onto the lesson and make its notes. `redo` rewrites them."""
         job_dir = job_dir_for(job_id)
-        runner.start(job_dir)
+        runner.start(job_dir, redo=redo)
         return status(job_dir)
 
     @app.post("/sessions/{job_id}/course", dependencies=[Depends(auth)], status_code=202)
@@ -301,8 +337,9 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None) -
 class _Runner:
     """Makes notes in the background, one lesson at a time per job, at most two lessons at once."""
 
-    def __init__(self, cfg: Config):
+    def __init__(self, cfg: Config, settings_path: Path):
         self.cfg = cfg
+        self.settings_path = settings_path
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.lock = threading.Lock()
         self.running: set[str] = set()
@@ -311,25 +348,35 @@ class _Runner:
         with self.lock:
             return job_id in self.running
 
-    def start(self, job_dir: Path) -> None:
+    def _lesson_cfg(self, job_dir: Path) -> Config:
+        """The settings this lesson was finished with, or the server config if it never was."""
+        path = job_dir / "settings.json"
+        return config_from_snapshot(self.cfg, read_json(path) if path.exists() else None)
+
+    def start(self, job_dir: Path, redo: bool = False) -> None:
         with self.lock:
             if job_dir.name in self.running:
                 return
             self.running.add(job_dir.name)
+            # Snapshot now, so a change to the defaults while this lesson runs can't alter it,
+            # and remaking it later still starts from what the defaults say at that moment.
+            snap = lesson_snapshot(self.cfg, self.settings_path)
+            write_json(job_dir / "settings.json", snap)
+            lesson_cfg = config_from_snapshot(self.cfg, snap)
         write_json(job_dir / "status.json", {"state": "working", "error": None, "notes_path": None})
-        self.pool.submit(self._work, job_dir)
+        self.pool.submit(self._work, job_dir, lesson_cfg, redo)
 
-    def _work(self, job_dir: Path) -> None:
+    def _work(self, job_dir: Path, cfg: Config, redo: bool) -> None:
         import anthropic
 
         from .llm import NotesError
         from .pipeline import run_captured
 
         try:
-            path = run_captured(job_dir, self.cfg)
+            path = run_captured(job_dir, cfg, redo_notes=redo)
             result = {"state": "done", "error": None, "notes_path": str(path)}
             write_json(job_dir / "status.json", result)  # the course book reads it
-            self._update_course(job_dir)
+            self._update_course(job_dir, cfg)
         except anthropic.AuthenticationError:
             result = {"state": "error", "error": "Claude API key missing or invalid.", "notes_path": None}
         except (NotesError, RuntimeError, FileNotFoundError) as e:
@@ -343,7 +390,7 @@ class _Runner:
             self.running.discard(job_dir.name)
 
 
-    def _update_course(self, job_dir: Path) -> None:
+    def _update_course(self, job_dir: Path, cfg: Config) -> None:
         """With two or more finished lessons in this lesson's course, refresh the course book."""
         from .course import build_course, find_lessons, match_course
 
@@ -351,12 +398,12 @@ class _Runner:
         if not course:
             return
         try:
-            courses = find_lessons(self.cfg)
+            courses = find_lessons(cfg)
             name = match_course(courses, course)
             if name and len(courses[name]) >= 2:
                 # No new course summary unless the course has grown a lot since the last one;
                 # "Refresh course summary" in the popup asks for one.
-                build_course(name, courses[name], self.cfg, refresh=None)
+                build_course(name, courses[name], cfg, refresh=None)
         except Exception as e:  # the lesson's notes are done either way
             log(f"Course book not updated: {type(e).__name__}: {e}")
 
@@ -368,15 +415,16 @@ class _Runner:
             if key in self.running:
                 return
             self.running.add(key)
+        cfg = self._lesson_cfg(job_dir)
 
         def work():
             from .course import build_course, find_lessons, match_course
 
             try:
-                courses = find_lessons(self.cfg)
+                courses = find_lessons(cfg)
                 name = match_course(courses, read_json(job_dir / "source.json")["course"])
                 if name:
-                    build_course(name, courses[name], self.cfg, refresh=True)
+                    build_course(name, courses[name], cfg, refresh=True)
             except Exception as e:
                 log(f"Course summary not refreshed: {type(e).__name__}: {e}")
             finally:

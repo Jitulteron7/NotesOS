@@ -24,7 +24,8 @@ def env(tmp_path: Path):
     cfg = Config()
     cfg.jobs_dir = tmp_path / "jobs"
     cfg.output_dir = tmp_path / "notes"
-    client = TestClient(create_app(cfg, TOKEN, allowed_hosts={"testserver"}))
+    client = TestClient(create_app(cfg, TOKEN, allowed_hosts={"testserver"},
+                                   settings_path=tmp_path / "note-settings.json"))
     return client, cfg
 
 
@@ -237,6 +238,112 @@ def test_frames_on_change_replace_only_close_ones(env):
     assert names == ["t000004200.jpg", "t000006500.jpg", "t000011000.jpg"]
     st = client.get(f"/sessions/{job}", headers=H).json()
     assert st["scene"] == {"on": True, "change": 0.1, "backup": 12.0}
+
+
+def test_note_settings_round_trip_and_rejects_the_rest(env, tmp_path):
+    client, _ = env
+    path = tmp_path / "note-settings.json"
+    assert client.get("/settings").status_code == 401
+
+    got = client.get("/settings", headers=H)
+    assert got.status_code == 200, got.text
+    by_key = {s["key"]: s for s in got.json()["settings"]}
+    assert by_key["style"]["choices"] == ["study", "summary", "cheatsheet"]
+    assert by_key["style"]["value"] == "study" and by_key["style"]["overridden"] is False
+    assert by_key["style"]["default"] == "study"
+    assert by_key["format"]["control"] == "checks" and "book" in by_key["format"]["choices"]
+    assert by_key["whisper_model"]["choices"] == ["tiny", "base", "small", "medium", "large-v3"]
+    assert by_key["crop"]["group"] == "advanced"
+    assert "claude-sonnet-5-5" in by_key["model"]["suggestions"]
+    assert got.json()["summary"] == "Study · book · medium effort"
+
+    bad = client.put("/settings", headers=H, json={"provider": "vertex", "output_dir": "/tmp"})
+    assert bad.status_code == 422 and "provider" in bad.json()["detail"]
+    bad = client.put("/settings", headers=H, json={"style": "nope"})
+    assert bad.status_code == 422 and "style" in bad.json()["detail"]
+    assert not path.exists()
+
+    saved = client.put("/settings", headers=H, json={
+        "style": "cheatsheet", "effort": "high", "notes_language": "English", "format": ["book", "page"]})
+    assert saved.status_code == 200, saved.text
+    by_key = {s["key"]: s for s in saved.json()["settings"]}
+    assert by_key["style"]["value"] == "cheatsheet" and by_key["style"]["overridden"] is True
+    assert by_key["screenshots"]["overridden"] is False  # left out, so config.yaml still applies
+    assert saved.json()["summary"] == "Cheatsheet · book + page · English · high effort"
+    on_disk = json.loads(path.read_text())
+    assert on_disk["style"] == "cheatsheet" and "screenshots" not in on_disk
+
+    # Sending the server's own value forgets the override; the others stay.
+    client.put("/settings", headers=H, json={"style": "study"})
+    on_disk = json.loads(path.read_text())
+    assert "style" not in on_disk and on_disk["effort"] == "high"
+    client.put("/settings", headers=H, json={"effort": "medium", "notes_language": "", "format": ["book"]})
+    assert not path.exists()
+
+
+def test_finish_copies_note_settings_onto_the_lesson(env, tmp_path, monkeypatch):
+    client, cfg = env
+    job = _session(client)
+    client.put("/settings", headers=H, json={"style": "cheatsheet", "crop": "off"})
+    seen = {}
+
+    def fake_run(job_dir, lesson_cfg, redo_notes=False):
+        seen.update(style=lesson_cfg.style, crop=lesson_cfg.crop, redo=redo_notes,
+                    output=lesson_cfg.output_dir)
+        lesson = cfg.output_dir / "course-x" / "lesson-1"
+        lesson.mkdir(parents=True, exist_ok=True)
+        (lesson / "notes.html").write_text("n")
+        return lesson / "notes.html"
+
+    monkeypatch.setattr(pipeline, "run_captured", fake_run)
+    r = client.post(f"/sessions/{job}/finish?redo=true", headers=H)
+    assert r.status_code == 202 and r.json()["note_summary"] == "Cheatsheet · book · medium effort"
+    for _ in range(50):
+        if seen:
+            break
+        time.sleep(0.05)
+    assert seen == {"style": "cheatsheet", "crop": "off", "redo": True, "output": cfg.output_dir}
+    snap = json.loads((cfg.jobs_dir / job / "settings.json").read_text())
+    assert snap["style"] == "cheatsheet" and snap["crop"] == "off" and snap["screenshots"] == "important"
+    # The server config itself is unchanged, and config.yaml was never involved.
+    assert cfg.style == "study"
+
+
+def test_finish_without_overrides_uses_the_server_config(env, monkeypatch):
+    client, cfg = env
+    job = _session(client)
+    seen = {}
+
+    def fake_run(job_dir, lesson_cfg, redo_notes=False):
+        seen.update(style=lesson_cfg.style, redo=redo_notes)
+        return cfg.output_dir / "missing.html"
+
+    monkeypatch.setattr(pipeline, "run_captured", fake_run)
+    client.post(f"/sessions/{job}/finish", headers=H)
+    for _ in range(50):
+        if seen:
+            break
+        time.sleep(0.05)
+    assert seen == {"style": "study", "redo": False}
+    assert json.loads((cfg.jobs_dir / job / "settings.json").read_text())["style"] == "study"
+
+
+def test_course_refresh_uses_the_lessons_settings(env, monkeypatch):
+    from vnotes import course
+
+    client, cfg = env
+    job = _session(client)
+    (cfg.jobs_dir / job / "settings.json").write_text(json.dumps({"style": "summary", "notes_language": "English"}))
+    seen = {}
+    monkeypatch.setattr(course, "find_lessons", lambda c: {"Course X": ["l1", "l2"]})
+    monkeypatch.setattr(course, "build_course",
+                        lambda name, lessons, c, refresh=True: seen.update(style=c.style, lang=c.notes_language, refresh=refresh))
+    assert client.post(f"/sessions/{job}/course", headers=H).status_code == 202
+    for _ in range(50):
+        if seen:
+            break
+        time.sleep(0.05)
+    assert seen == {"style": "summary", "lang": "English", "refresh": True}
 
 
 def test_scene_timeline_merged_by_span(env):

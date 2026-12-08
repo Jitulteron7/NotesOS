@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import rank, usage
 from .chunk import make_sections
-from .config import Config
+from .config import CAPTURE_INPUT_SETTINGS, Config
 from .frames import find_frames
 from .ingest import Source, ingest, job_id_for, load_capture
 from .llm import make_chapters, write_overview, write_sections
@@ -51,7 +51,7 @@ def run_captured(job: str | Path, cfg: Config, redo_notes: bool = False, confirm
     log(f"Job folder: {job_dir}")
     src = load_capture(job_dir)
 
-    stamp = _capture_stamp(job_dir)
+    stamp = _capture_stamp(job_dir, cfg)
     stamp_file = job_dir / "inputs.json"
     if redo_notes or not stamp_file.exists() or read_json(stamp_file) != stamp:
         if stamp_file.exists() and not redo_notes:
@@ -88,8 +88,9 @@ def _make_notes(src: Source, segments: list[dict], cfg: Config, job_dir: Path, c
     return path
 
 
-def _capture_stamp(job_dir: Path) -> dict:
-    """What has been captured so far; when it changes, the notes are out of date."""
+def _capture_stamp(job_dir: Path, cfg: Config) -> dict:
+    """What has been captured so far, plus the settings that change the screenshots or the transcript.
+    When it changes, those are rebuilt; Claude's notes stay cached per section."""
     shots = sorted(p.name for p in (job_dir / "frames_raw").glob("t*.jpg"))
     captions = job_dir / "captions.json"
     st = captions.stat() if captions.exists() else None
@@ -100,6 +101,7 @@ def _capture_stamp(job_dir: Path) -> dict:
         "last_frame_ms": int(shots[-1][1:-4]) if shots else 0,
         "frames_hash": hashlib.sha1("\n".join(shots).encode()).hexdigest()[:16],
         "captions": [st.st_size, st.st_mtime_ns] if st else None,
+        "settings": {k: getattr(cfg, k) for k in CAPTURE_INPUT_SETTINGS},
     }
 
 

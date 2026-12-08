@@ -156,3 +156,60 @@ def test_captions_win_over_recorded_audio(monkeypatch):
         (job / "audio" / "a000000000.webm").write_bytes(b"x")
         monkeypatch.setattr(tr, "_model", lambda cfg: (_ for _ in ()).throw(AssertionError("Whisper not needed")))
         assert [s["text"] for s in transcribe(src, Config(), job)] == ["from captions"]
+
+
+def test_screenshot_settings_rebuild_frames_style_does_not(monkeypatch):
+    """Changing crop or screenshots rebuilds frames.json. Changing only the note style keeps it
+    and writes new section notes, because those are cached by what the Claude call sends."""
+    from vnotes import crop, llm, pipeline
+
+    modes = []
+    real_save = crop.save
+
+    def spy(src, dest, mode):
+        modes.append(mode)
+        return real_save(src, dest, mode)
+
+    monkeypatch.setattr(crop, "save", spy)
+    calls = []
+
+    def fake_call(client, cfg, system, content, model, **kw):
+        calls.append(cfg.style)
+        overview = {"tldr": "Sum.", "key_takeaways": ["t"], "glossary": [], "review_questions": []}
+        data = {"title": "Section", "notes_markdown": "Notes.", "key_points": ["a"], "frames": []}
+        if model is llm.LessonNotes:
+            data.update(lesson_title="Lesson", **overview)
+        elif model is llm.Overview:
+            data = {"title": "Lesson", **overview}
+        return model.model_validate(data)
+
+    monkeypatch.setattr(llm, "_call", fake_call)
+    monkeypatch.setattr(llm, "make_client", lambda cfg: None)
+
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        shots = {float(t): "A" for t in range(0, 21, 4)}
+        _src, job = _job(tmp, shots, [{"start": 0, "end": 4, "text": "hello there"}])
+        cfg = Config()
+        cfg.output_dir = tmp / "notes"
+        cfg.jobs_dir = tmp
+        cfg.smart_ranking = False  # skips tesseract
+        cfg.cost_warn_usd = 0
+
+        pipeline.run_captured(job, cfg)
+        assert modes and calls == ["study"]
+        cropped = len(modes)
+
+        cfg.style = "cheatsheet"
+        pipeline.run_captured(job, cfg)
+        assert len(modes) == cropped  # frames.json reused
+        assert calls == ["study", "cheatsheet"]  # the section notes were written again
+
+        cfg.crop = "off"
+        pipeline.run_captured(job, cfg)
+        assert len(modes) > cropped and modes[-1] == "off"
+
+        cfg.screenshots = "off"
+        pipeline.run_captured(job, cfg)
+        assert json.loads((job / "frames.json").read_text()) == []
+        assert calls[-1] == "cheatsheet"
