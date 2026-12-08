@@ -1,5 +1,5 @@
 [project]
-name = "vnotes"
+name = "notesos"
 dynamic = ["version"]
 description = "Turn long videos into Markdown study notes with key screenshots"
 readme = "README.md"
@@ -42,20 +42,20 @@ test = ["pytest", "httpx"]
 dev = ["pytest", "httpx", "ruff", "pre-commit"]
 
 [project.scripts]
-vnotes = "vnotes.cli:main"
+notesos = "notesos.cli:main"
 
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["vnotes"]
+packages = ["notesos"]
 
 [tool.setuptools.package-data]
-vnotes = ["templates/*"]
+notesos = ["templates/*"]
 
 [tool.setuptools.dynamic]
-version = { attr = "vnotes.__version__" }
+version = { attr = "notesos.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,4 +1,4 @@
-# Contributing to vnotes
+# Contributing to Notes OS
 
 Thanks for helping. Bug reports, docs fixes, new site support in the extension and pipeline improvements are all welcome.
 
@@ -14,7 +14,7 @@ You need Python 3.10+, `ffmpeg`, and optionally `tesseract` (screenshot ranking 
 
 ```bash
 git clone <your fork>
-cd vnotes
+cd notesos
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 .venv/bin/pre-commit install
@@ -28,7 +28,7 @@ Or use Docker; see the README's Docker section. Making notes needs a Claude API 
 ```bash
 .venv/bin/python -m pytest          # unit tests, no Claude calls, no network
 .venv/bin/ruff check .              # lint
-docker build -t vnotes:local .      # if you changed dependencies or the Dockerfile
+docker build -t notesos:local .      # if you changed dependencies or the Dockerfile
 ```
 
 CI runs the same on every pull request.
@@ -45,7 +45,7 @@ The browser tests for the extension (`tests/extension/`) need Chrome for Testing
 
 ## Never commit
 
-- `config.yaml`, `.env`, API keys, service-account files or the `~/.vnotes/token` token
+- `config.yaml`, `.env`, API keys, service-account files or the `~/.notesos/token` token
 - videos, `jobs/` and `notes/`
 - screenshots, transcripts or notes from real paid courses, in tests, issues or pull requests
 
@@ -53,7 +53,7 @@ Test fixtures must be material you made yourself or that is openly licensed. See
 
 ## Releasing (maintainers)
 
-1. Bump the version in `vnotes/__init__.py` and `extension/manifest.json` (keep them equal).
+1. Bump the version in `notesos/__init__.py` and `extension/manifest.json` (keep them equal).
 2. Move the **Unreleased** changelog entries under the new version.
 3. Tag `vX.Y.Z` and publish a GitHub release with those notes.
 

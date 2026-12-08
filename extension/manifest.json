@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "vnotes capture",
+  "name": "Notes OS capture",
   "version": "0.1.0",
-  "description": "Make study notes from course videos while you watch: screenshots and captions go to vnotes on your Mac.",
+  "description": "Make study notes from course videos while you watch: screenshots and captions go to Notes OS on your Mac.",
   "permissions": [
     "storage",
     "tabs",
@@ -31,7 +31,7 @@
     }
   ],
   "action": {
-    "default_title": "vnotes capture",
+    "default_title": "Notes OS capture",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/16.png",

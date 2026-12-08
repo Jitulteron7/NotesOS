@@ -10,9 +10,9 @@ const ROOT = path.resolve(__dirname, "../..");
 const EXT = path.join(ROOT, "extension");
 const DIR = process.env.AUDIO_DIR;
 const SERVER = process.env.SERVER || "http://127.0.0.1:8799";
-const TOKEN = fs.readFileSync(path.join(os.homedir(), ".vnotes/token"), "utf8").trim();
+const TOKEN = fs.readFileSync(path.join(os.homedir(), ".notesos/token"), "utf8").trim();
 const URL_ = "https://lessons.example.test/course/audio-only/lesson/1";
-const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Vnotes-Token": TOKEN } })).json();
+const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Notesos-Token": TOKEN } })).json();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const PAGE = `<!doctype html><title>Audio only lesson</title>
@@ -50,10 +50,10 @@ function serveRange(route, file, type) {
   await page.goto(URL_);
   const v = (js) => page.evaluate(`(() => { const v = document.getElementById("v"); ${js} })()`);
   await v("return v.play()");
-  const card = page.locator("vnotes-ui .card");
+  const card = page.locator("notesos-ui .card");
   await card.waitFor({ timeout: 10000 });
   await card.getByText("Start", { exact: true }).click();
-  const pill = page.locator("vnotes-ui .pill .msg");
+  const pill = page.locator("notesos-ui .pill .msg");
   await v("v.playbackRate = 1.5");
 
   // Piece 1: from ~8 s of no captions, at 1.5x, until the pause.

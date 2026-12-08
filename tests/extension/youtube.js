@@ -10,9 +10,9 @@ const ROOT = path.resolve(__dirname, "../..");
 const EXT = path.join(ROOT, "extension");
 const SITE = process.env.SITE_DIR;
 const SERVER = process.env.SERVER || "http://127.0.0.1:8799";
-const TOKEN = fs.readFileSync(path.join(os.homedir(), ".vnotes/token"), "utf8").trim();
+const TOKEN = fs.readFileSync(path.join(os.homedir(), ".notesos/token"), "utf8").trim();
 const URL_ = "https://www.youtube.com/watch?v=abc123XYZ_0&t=12s";
-const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Vnotes-Token": TOKEN } })).json();
+const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Notesos-Token": TOKEN } })).json();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // clip.vtt -> YouTube's json3 (auto-caption style: word pieces with offsets, plus line-break events).
@@ -57,12 +57,12 @@ function json3(vtt) {
   page.on("pageerror", (e) => console.log("[pageerror]", e.message));
   await page.goto(URL_);
   // The real video starts after the ad; the card appears once a lesson-sized video plays.
-  const card = page.locator("vnotes-ui .card");
+  const card = page.locator("notesos-ui .card");
   await card.waitFor({ timeout: 20000 });
   await card.getByText("Start", { exact: true }).click();
   await page.evaluate(() => (document.getElementById("v").playbackRate = 2));
   await sleep(12000);
-  const pill = await page.locator("vnotes-ui .pill .msg").innerText();
+  const pill = await page.locator("notesos-ui .pill .msg").innerText();
   const ccAfter = await page.getAttribute(".ytp-subtitles-button", "aria-pressed");
   const sess = (await api("/sessions")).find((x) => x.url.includes("abc123XYZ_0"));
   const capFile = path.join(ROOT, "jobs", sess.job_id, "captions.json");
@@ -80,7 +80,7 @@ function json3(vtt) {
   if (sess.url !== "https://www.youtube.com/watch?v=abc123XYZ_0") problems.push(`lesson url ${sess.url}`);
   if (!(sess.frames > 0)) problems.push("no screenshots");
 
-  await page.locator("vnotes-ui .pill").getByTitle("Stop without making notes").click();
+  await page.locator("notesos-ui .pill").getByTitle("Stop without making notes").click();
   await sleep(1500);
   fs.rmSync(path.join(ROOT, "jobs", sess.job_id), { recursive: true, force: true });
   console.log(problems.length ? `FAIL ${problems.join("; ")}` : "ok   YouTube captions");

@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from vnotes import llm
-from vnotes.config import Config
-from vnotes.course import build_course, find_lessons, match_course
+from notesos import llm
+from notesos.config import Config
+from notesos.course import build_course, find_lessons, match_course
 
 COURSE = "Agentic AI for Offensive Cybersecurity"
 LESSON_MD = """# {title}

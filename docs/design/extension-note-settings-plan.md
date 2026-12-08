@@ -1,6 +1,6 @@
 # Plan: note settings in the Chrome extension
 
-**Status:** implemented. The options page reads and writes `~/.vnotes/note-settings.json` through `GET /settings` and `PUT /settings`, and finishing a lesson copies those defaults into `jobs/<id>/settings.json`.
+**Status:** implemented. The options page reads and writes `~/.notesos/note-settings.json` through `GET /settings` and `PUT /settings`, and finishing a lesson copies those defaults into `jobs/<id>/settings.json`.
 
 **Goal:** the extension's options page gets a settings section where the user chooses how notes are made. Whatever they set there is the default for every lesson captured in the browser.
 
@@ -8,19 +8,19 @@
 
 - The settings apply only to lessons captured with the extension. The CLI keeps reading `config.yaml`; the extension never changes it.
 - The page shows the note options the CLI has as flags, with the screenshot and crop options from `config.yaml` under a collapsed **Advanced** section.
-- No database. The defaults are one small JSON file on the server, `~/.vnotes/note-settings.json`. Chrome storage stays for the server address, the token and the per-site choices.
+- No database. The defaults are one small JSON file on the server, `~/.notesos/note-settings.json`. Chrome storage stays for the server address, the token and the per-site choices.
 
 ## How it works
 
 `config.yaml` stays the baseline. The options page reads and writes the overrides through the server (`GET /settings`, `PUT /settings`). When a lesson is finished, the server copies the current overrides into `jobs/<id>/settings.json` and makes the notes with those. Remaking the lesson later uses that copy, so a later change to the defaults doesn't rewrite an old lesson differently.
 
-Chrome storage is the wrong place for this. `chrome.storage.sync` would upload the choices to Google, it is a second copy that can drift from what the server last used, and a reinstall or a second browser would lose them. A database (SQLite or anything else) adds a dependency and a schema for a single object that the rest of vnotes already stores as a file, the same way as `config.yaml` and `jobs/<id>/status.json`.
+Chrome storage is the wrong place for this. `chrome.storage.sync` would upload the choices to Google, it is a second copy that can drift from what the server last used, and a reinstall or a second browser would lose them. A database (SQLite or anything else) adds a dependency and a schema for a single object that the rest of Notes OS already stores as a file, the same way as `config.yaml` and `jobs/<id>/status.json`.
 
 Precedence, lowest to highest:
 
 1. The built-in defaults in `config.py`.
 2. `config.yaml`, loaded by the server at startup.
-3. `~/.vnotes/note-settings.json`, the overrides saved from the options page.
+3. `~/.notesos/note-settings.json`, the overrides saved from the options page.
 
 ## What the settings page shows
 
@@ -50,10 +50,10 @@ Three CLI options are left out on purpose:
 
 `--redo-notes` becomes a **Remake notes** button in the popup rather than a setting.
 
-## Server (`vnotes/server.py`, `vnotes/config.py`)
+## Server (`notesos/server.py`, `notesos/config.py`)
 
 1. **One list of the settings in `config.py`.** Add a `NOTE_SETTINGS` list (the main fields) and an `ADVANCED_SETTINGS` list. The server and the tests both use them, so the form can't drift from `Config`.
-2. **`GET /settings` and `PUT /settings`** (both need the token). `GET` returns each setting's effective value, whether the user overrode it, its type, and the allowed choices, read from the `Literal` types in `config.py` (`Style`, `Screenshots`, `Format` and the rest). The options page builds its form from this, so a new style added to `config.py` appears in the extension on its own. `PUT` writes only the keys the user changed to `~/.vnotes/note-settings.json`.
+2. **`GET /settings` and `PUT /settings`** (both need the token). `GET` returns each setting's effective value, whether the user overrode it, its type, and the allowed choices, read from the `Literal` types in `config.py` (`Style`, `Screenshots`, `Format` and the rest). The options page builds its form from this, so a new style added to `config.py` appears in the extension on its own. `PUT` writes only the keys the user changed to `~/.notesos/note-settings.json`.
    - Any key outside the two lists is rejected with 422, so the extension can never change `provider`, credentials, `output_dir` or the port.
    - Values are validated with `Config.update` on a copy of the server config, and the validation message is returned to the extension.
    - Sending the server's own value for a key removes that override, which is how **Reset to server defaults** works.
@@ -61,7 +61,7 @@ Three CLI options are left out on purpose:
 4. **The background runner uses each lesson's own config.** `_Runner.start` loads `jobs/<id>/settings.json` (or the server config when that file is missing) and passes it into `run_captured` instead of the shared `self.cfg`. Course-book updates and **Refresh course summary** use it too.
 5. **Lessons with no saved settings keep working.** Older lessons use the server config.
 
-## Pipeline (`vnotes/pipeline.py`)
+## Pipeline (`notesos/pipeline.py`)
 
 Section notes and the overview are already cached by a key built from the model, the effort and the prompt, and the prompt includes style, language and the screenshot rules, so changing those already produces new notes. Three cached files don't check settings:
 
@@ -69,7 +69,7 @@ Section notes and the overview are already cached by a key built from the model,
 - `transcript.json` ignores a change of Whisper model.
 - `run_captured` only clears those files when new captures arrive.
 
-**Fix:** add a fingerprint of the screenshot and transcription settings to the `inputs.json` stamp in `run_captured`. When those settings change, the screenshots and transcript are rebuilt locally, which costs nothing. Sections whose request didn't change are still reused from the cache, so there's no extra Claude spend. `vnotes finish` gets the same fix.
+**Fix:** add a fingerprint of the screenshot and transcription settings to the `inputs.json` stamp in `run_captured`. When those settings change, the screenshots and transcript are rebuilt locally, which costs nothing. Sections whose request didn't change are still reused from the cache, so there's no extra Claude spend. `notesos finish` gets the same fix.
 
 ## Extension
 
@@ -88,7 +88,7 @@ Section notes and the overview are already cached by a key built from the model,
 ## Tests (`tests/`)
 
 - `GET /settings` returns the choices from `config.py` and refuses requests without the token. `PUT /settings` rejects unknown or protected keys with 422, returns the validation message for a bad value, and round-trips an override.
-- Finish copies `~/.vnotes/note-settings.json` into the job and passes that config to `run_captured` (mocked). A finish with no saved overrides behaves as it does today.
+- Finish copies `~/.notesos/note-settings.json` into the job and passes that config to `run_captured` (mocked). A finish with no saved overrides behaves as it does today.
 - Pipeline fingerprint: changing `screenshots` or `crop` rebuilds `frames.json`; changing only `style` keeps it and writes new section notes.
 
 ## Order of work
@@ -98,4 +98,4 @@ Section notes and the overview are already cached by a key built from the model,
 3. The pipeline fingerprint fix, with tests.
 4. The options page form, saving through `PUT /settings`.
 5. The popup summary and the **Remake notes** button.
-6. Re-render the extension UI preview (light and dark) to check the new page, and update `README.md` and `PRIVACY.md`. `PRIVACY.md` should say the note defaults stay in `~/.vnotes/note-settings.json` on the machine that runs the server.
+6. Re-render the extension UI preview (light and dark) to check the new page, and update `README.md` and `PRIVACY.md`. `PRIVACY.md` should say the note defaults stay in `~/.notesos/note-settings.json` on the machine that runs the server.

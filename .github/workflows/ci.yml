@@ -50,15 +50,15 @@ jobs:
         with:
           context: .
           load: true
-          tags: vnotes:ci
+          tags: notesos:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Server starts and answers /health
         run: |
-          docker run -d --name vnotes -p 127.0.0.1:8765:8765 vnotes:ci
+          docker run -d --name notesos -p 127.0.0.1:8765:8765 notesos:ci
           for i in $(seq 1 30); do
             curl -fsS http://127.0.0.1:8765/health && exit 0
             sleep 1
           done
-          docker logs vnotes
+          docker logs notesos
           exit 1

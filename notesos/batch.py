@@ -1,10 +1,10 @@
-"""Half-price section notes through Anthropic's Message Batches API (`vnotes --batch`).
+"""Half-price section notes through Anthropic's Message Batches API (`notesos --batch`).
 
 Batches run asynchronously at 50% of the normal token price; most finish within an hour, all
 within 24 hours. Vertex AI's Claude docs offer no batch API, so batch mode always talks to Anthropic
 directly: it needs ANTHROPIC_API_KEY (or `ant auth login`), whatever `provider` says.
 
-The batch id is saved in <job>/batch.json, so stopping vnotes and running the same command again
+The batch id is saved in <job>/batch.json, so stopping Notes OS and running the same command again
 picks the same batch back up instead of paying for a new one. Sections that fail in the batch are
 returned missing; the caller writes them with normal calls.
 """

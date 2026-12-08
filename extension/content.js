@@ -4,8 +4,8 @@
 // Screenshots are taken by the service worker (background.js); this decides when.
 
 (() => {
-  if (window.top !== window || window.__vnotesLoaded) return;
-  window.__vnotesLoaded = true;
+  if (window.top !== window || window.__notesosLoaded) return;
+  window.__notesosLoaded = true;
 
   const MIN_W = 400;
   const MIN_H = 225;
@@ -19,7 +19,7 @@
   const VIDEO_SCAN_MS = 2000;
   const GRAB_MAX_W = 1920; // screenshots taken from the video itself are at most this wide
 
-  // Screenshots on change. vnotes/scenes.py has the same rules for downloaded videos: keep them in step.
+  // Screenshots on change. notesos/scenes.py has the same rules for downloaded videos: keep them in step.
   const SCENE_TICK_MS = 250;
   const SAMPLE_S = 0.5; // video seconds between thumbnails
   const THUMB_W = 64;
@@ -805,7 +805,7 @@
 
   // First choice: record the video element's own sound in the page (no click needed, no "sharing"
   // banner). Players that refuse (DRM, cross-origin media) fall back to recording the whole tab,
-  // which Chrome allows once you've clicked the vnotes toolbar button on this tab.
+  // which Chrome allows once you've clicked the Notes OS toolbar button on this tab.
   async function startAudio(v) {
     const st = s;
     const a = (st.audio = { t: v.currentTime, rate: v.playbackRate, started: Date.now(), rec: null });
@@ -825,9 +825,9 @@
     if (r.error) {
       if (st.audio === a) st.audio = null;
       st.audioProblem = /invoked|activeTab/i.test(r.error)
-        ? "click the vnotes toolbar button once to allow recording this tab's sound"
+        ? "click the Notes OS toolbar button once to allow recording this tab's sound"
         : r.error;
-      console.warn("vnotes: couldn't record the tab's sound:", r.error);
+      console.warn("Notes OS: couldn't record the tab's sound:", r.error);
       if (st === s && s.capturing) showPill();
     }
   }
@@ -889,7 +889,7 @@
       return;
     }
     if (reason === "left") {
-      toast("Making notes for the previous lesson. Open the vnotes button to see them.");
+      toast("Making notes for the previous lesson. Open the Notes OS button to see them.");
     } else {
       showWorking(jobId);
     }
@@ -933,7 +933,7 @@
 
   function ui() {
     if (host?.isConnected) return root;
-    host = document.createElement("vnotes-ui");
+    host = document.createElement("notesos-ui");
     host.style.cssText = "all: initial; position: fixed; z-index: 2147483647; top: 16px; right: 16px;";
     root = host.attachShadow({ mode: "open" });
     root.innerHTML = `<style>

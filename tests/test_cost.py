@@ -9,11 +9,11 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image, ImageDraw
 
-from vnotes import llm, usage
-from vnotes.chunk import make_sections
-from vnotes.config import Config
-from vnotes.frames import _collapse_builds
-from vnotes.ingest import Source
+from notesos import llm, usage
+from notesos.chunk import make_sections
+from notesos.config import Config
+from notesos.frames import _collapse_builds
+from notesos.ingest import Source
 
 
 def _segments(minutes: float) -> list[dict]:
@@ -213,7 +213,7 @@ class _FakeBatches:
 
 
 def _batch_env(cfg, monkeypatch, fail=()):
-    from vnotes import batch
+    from notesos import batch
 
     fake = _FakeBatches(fail)
     monkeypatch.setattr(batch, "make_batch_client", lambda: SimpleNamespace(messages=SimpleNamespace(batches=fake)))
@@ -261,11 +261,11 @@ def test_failed_batch_sections_fall_back_to_normal_calls(cfg, tmp_path, monkeypa
 
 
 def test_batch_without_anthropic_key_says_how_to_fix(cfg, tmp_path, monkeypatch):
-    from vnotes import batch  # noqa: F401
+    from notesos import batch  # noqa: F401
 
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
-    monkeypatch.setenv("ANTHROPIC_PROFILE", "vnotes-test-no-such-profile")
+    monkeypatch.setenv("ANTHROPIC_PROFILE", "notesos-test-no-such-profile")
     monkeypatch.setenv("HOME", str(tmp_path))  # no saved `ant auth login`
     cfg.batch = True
     src = _src(10)

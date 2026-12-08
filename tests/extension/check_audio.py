@@ -12,10 +12,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from vnotes.config import Config  # noqa: E402
-from vnotes.ingest import load_capture  # noqa: E402
-from vnotes.transcribe import transcribe  # noqa: E402
-from vnotes.util import read_json  # noqa: E402
+from notesos.config import Config  # noqa: E402
+from notesos.ingest import load_capture  # noqa: E402
+from notesos.transcribe import transcribe  # noqa: E402
+from notesos.util import read_json  # noqa: E402
 
 words = lambda t: set(re.findall(r"[a-z']{3,}", t.lower()))  # noqa: E731
 

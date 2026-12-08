@@ -2,7 +2,7 @@
 // getUserMedia or MediaRecorder, so this hidden page does it. Only the tab's own audio is recorded,
 // never the microphone, and the tab keeps playing its sound to you while it's recorded.
 //
-// One "piece" per stretch of continuous playing. Each piece is uploaded to `vnotes serve` with the
+// One "piece" per stretch of continuous playing. Each piece is uploaded to `notesos serve` with the
 // video time it starts at and the playback speed, so Whisper's times can be put back on the video.
 
 const tabs = new Map(); // tabId -> { stream, ctx, rec, chunks, meta }
@@ -96,9 +96,9 @@ async function upload({ jobId, t, rate, server, token, blob }) {
   form.append("audio", blob, "piece.webm");
   let res;
   try {
-    res = await fetch(`${server}/sessions/${jobId}/audio`, { method: "POST", headers: { "X-Vnotes-Token": token }, body: form });
+    res = await fetch(`${server}/sessions/${jobId}/audio`, { method: "POST", headers: { "X-Notesos-Token": token }, body: form });
   } catch {
-    throw new Error("The vnotes server isn't running. Start it with: vnotes serve");
+    throw new Error("The Notes OS server isn't running. Start it with: notesos serve");
   }
   if (!res.ok) throw new Error(`Server error ${res.status}`);
 }

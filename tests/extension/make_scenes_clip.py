@@ -8,7 +8,7 @@
     23–27 the code page, still (one sharp screenshot)
     27–   a talking head that never sits still (backup screenshots only), to 2:10
 
-    .venv/bin/python tests/extension/make_scenes_clip.py /tmp/vnotes-site/scenes.webm
+    .venv/bin/python tests/extension/make_scenes_clip.py /tmp/notesos-site/scenes.webm
 
 VP9, because the Chrome for Testing build used by the browser tests can't play H.264.
 """

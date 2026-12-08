@@ -1,8 +1,8 @@
-"""`vnotes serve`: receives screenshots and captions from the browser extension while you watch,
+"""`notesos serve`: receives screenshots and captions from the browser extension while you watch,
 and turns each finished lesson into notes with the normal pipeline.
 
 Listens on 127.0.0.1 unless `capture_host` says otherwise (a container or a server). Every request
-except /health and /notes needs the token from ~/.vnotes/token in the X-Vnotes-Token header (the
+except /health and /notes needs the token from ~/.notesos/token in the X-Notesos-Token header (the
 extension's options page asks for it once).
 """
 
@@ -38,7 +38,7 @@ from .config import (
 from .ingest import Source, capture_job_id
 from .util import log, read_json, write_json
 
-TOKEN_FILE = Path.home() / ".vnotes" / "token"
+TOKEN_FILE = Path.home() / ".notesos" / "token"
 JOB_RE = re.compile(r"^cap-[0-9a-f]{12}$")
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_AUDIO_BYTES = 64 * 1024 * 1024  # a few minutes of Opus is well under 5 MB
@@ -102,10 +102,10 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
     output_dir = cfg.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    app = FastAPI(title="vnotes capture server", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Notes OS capture server", docs_url=None, redoc_url=None, openapi_url=None)
     # The extension's service worker calls us; ordinary web pages may not read our responses.
     app.add_middleware(CORSMiddleware, allow_origin_regex=r"^chrome-extension://[a-p]{32}$",
-                       allow_methods=["GET", "POST", "PUT"], allow_headers=["X-Vnotes-Token", "Content-Type"])
+                       allow_methods=["GET", "POST", "PUT"], allow_headers=["X-Notesos-Token", "Content-Type"])
 
     @app.middleware("http")
     async def check_host(request: Request, call_next):
@@ -113,9 +113,9 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
             return JSONResponse({"detail": "Unknown host"}, status_code=400)
         return await call_next(request)
 
-    def auth(x_vnotes_token: str | None = Header(default=None)) -> None:
-        if not x_vnotes_token or not secrets.compare_digest(x_vnotes_token, token):
-            raise HTTPException(401, "Missing or wrong token. Copy it from ~/.vnotes/token into the extension's options.")
+    def auth(x_notesos_token: str | None = Header(default=None)) -> None:
+        if not x_notesos_token or not secrets.compare_digest(x_notesos_token, token):
+            raise HTTPException(401, "Missing or wrong token. Copy it from ~/.notesos/token into the extension's options.")
 
     runner = _Runner(cfg, settings_path)
 
@@ -168,9 +168,9 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
         return out
 
     @app.get("/health")
-    def health(x_vnotes_token: str | None = Header(default=None)):
-        ok = bool(x_vnotes_token) and secrets.compare_digest(x_vnotes_token, token)
-        return {"ok": True, "app": "vnotes", "authorized": ok}
+    def health(x_notesos_token: str | None = Header(default=None)):
+        ok = bool(x_notesos_token) and secrets.compare_digest(x_notesos_token, token)
+        return {"ok": True, "app": "notesos", "authorized": ok}
 
     def note_settings_or_422():
         try:
@@ -446,7 +446,7 @@ def serve(cfg: Config, port: int | None = None, host: str | None = None) -> None
         cfg.batch = False
     token = load_token()
     app = create_app(cfg, token)
-    print(f"vnotes capture server on http://127.0.0.1:{cfg.capture_port}")
+    print(f"Notes OS capture server on http://127.0.0.1:{cfg.capture_port}")
     if cfg.capture_host not in ("127.0.0.1", "localhost", "::1"):
         names = ", ".join(cfg.allowed_hosts) or "none: only 127.0.0.1 and localhost"
         print(f"Listening on {cfg.capture_host}; other names it answers to (allowed_hosts): {names}")

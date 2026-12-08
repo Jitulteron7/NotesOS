@@ -1,12 +1,12 @@
-"""Smarter ranking of screenshot candidates (vnotes/rank.py) and the score threshold."""
+"""Smarter ranking of screenshot candidates (notesos/rank.py) and the score threshold."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from vnotes import frames, rank
-from vnotes.config import Config
+from notesos import frames, rank
+from notesos.config import Config
 
 
 def test_cues():

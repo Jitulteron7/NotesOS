@@ -8,9 +8,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from vnotes import frames, llm
-from vnotes.config import Config
-from vnotes.ingest import Source
+from notesos import frames, llm
+from notesos.config import Config
+from notesos.ingest import Source
 
 
 def small_text_slide(path: Path, w=1920, h=1080) -> Path:

@@ -1,4 +1,4 @@
-"""Make clip.mp4 + clip.vtt for tests/extension/page.html from an existing vnotes job.
+"""Make clip.mp4 + clip.vtt for tests/extension/page.html from an existing Notes OS job.
 
     .venv/bin/python tests/extension/make_clip.py jobs/<job-id> OUT_DIR [--minutes 6]
 """

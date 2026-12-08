@@ -1,11 +1,11 @@
 # Plan: notes from videos you can't download (live capture)
 
-**Goal:** while you watch a lesson on Udemy, Coursera, DeepLearning.AI (or any site with an HTML5 `<video>`), capture the screen and transcript as you go, then produce the same notes vnotes makes today: book reader, `notes.md`, screenshots, flashcards.
+**Goal:** while you watch a lesson on Udemy, Coursera, DeepLearning.AI (or any site with an HTML5 `<video>`), capture the screen and transcript as you go, then produce the same notes Notes OS makes today: book reader, `notes.md`, screenshots, flashcards.
 
 **Idea in one line:** after the download step, the pipeline only needs *screenshots with times*, a *transcript with times*, and a *title*. A Chrome extension collects those while you watch. A local server stores them and runs the existing pipeline from the frames step onward.
 
 ```
-Course tab ──► Chrome extension ──► vnotes serve (localhost:8765) ──► existing pipeline ──► notes/<course>/<lesson>/
+Course tab ──► Chrome extension ──► notesos serve (localhost:8765) ──► existing pipeline ──► notes/<course>/<lesson>/
    <video>       screenshots + captions      jobs/cap-<id>/                group → sections → notes → overview → render
 ```
 
@@ -29,10 +29,10 @@ Course tab ──► Chrome extension ──► vnotes serve (localhost:8765) �
 
 **Captions:** see 1.5.
 
-### 1.2 Local server: `vnotes serve` (new `vnotes/server.py`)
+### 1.2 Local server: `notesos serve` (new `notesos/server.py`)
 
 - FastAPI + uvicorn. Listens on `127.0.0.1` only.
-- On its first run it creates a random token and saves it to `~/.vnotes/token`. You paste the token into the extension's options once. Every request has to carry it.
+- On its first run it creates a random token and saves it to `~/.notesos/token`. You paste the token into the extension's options once. Every request has to carry it.
 - Lesson **job id** = `cap-` + hash of the lesson URL, so reopening a lesson resumes the same job.
 
 | Endpoint | Body | Effect |
@@ -49,7 +49,7 @@ Course tab ──► Chrome extension ──► vnotes serve (localhost:8765) �
 
 Replacing the screenshot in the same slot means rewatching a part **replaces** its screenshots instead of adding duplicates. Pauses produce no frames. Seeking leaves gaps.
 
-### 1.3 Pipeline changes (existing `vnotes/` code)
+### 1.3 Pipeline changes (existing `notesos/` code)
 
 | File | Change |
 |---|---|
@@ -58,7 +58,7 @@ Replacing the screenshot in the same slot means rewatching a part **replaces** i
 | `frames.py` | If `frames_raw/.done` is missing and `kind == "capture"`, skip ffmpeg. The time comes from the file name (`t<ms>.jpg`). `_group` sorts by time and **ends a group at any gap** (unwatched or skipped part), so a skip never counts as "stayed on screen". `_select` stays the same. |
 | `pipeline.py` | `run_captured(job_dir, cfg)`: same stages, starting from the capture input. `run()` stays as it is. |
 | `render.py` | `_link`: no `&t=` link for non-YouTube URLs (the sites don't support it). Plain timestamps plus a link to the lesson page. `_front` shows site, course and lesson URL. Output folder is `notes/<course-slug>/<lesson-slug>/`. |
-| `cli.py` | New subcommand `vnotes serve [--port 8765]`. Also `vnotes finish <job-id>` to rerun notes for a captured job. Existing usage doesn't change. |
+| `cli.py` | New subcommand `notesos serve [--port 8765]`. Also `notesos finish <job-id>` to rerun notes for a captured job. Existing usage doesn't change. |
 | `config.py` | `capture_port: 8765`, `capture_auto_finish: true`, `capture_min_watched: 0.8`. |
 | `pyproject.toml` | Add `fastapi`, `uvicorn`, `python-multipart`. |
 
@@ -92,7 +92,7 @@ Pages that are open but don't meet these conditions get no prompt.
 - **Not now:** don't ask again for this lesson.
 - **Never on this site:** stop asking on this site. Undo it in the options page.
 - The card hides by itself after 15 s if ignored, which counts as "Not now". The video keeps playing the whole time; the card doesn't pause it.
-- If the server isn't running, the card says "Start `vnotes serve` first" with a **Retry** button.
+- If the server isn't running, the card says "Start `notesos serve` first" with a **Retry** button.
 - Choices are kept in `chrome.storage.sync`.
 - The toolbar icon shows **REC** while capturing.
 
@@ -107,7 +107,7 @@ Pages that are open but don't meet these conditions get no prompt.
 1. **Captions the player has already loaded (`video.textTracks`).** To show subtitles, the player itself already fetches a caption file (WebVTT) with every line and its time. The extension reads that file from the page; it doesn't fetch anything new. Setting the track to `hidden` makes the browser load it without showing subtitles on screen. Result: the **whole lesson's** transcript at once, even parts you skip. Coursera and DeepLearning.AI usually work this way.
 2. **The site's transcript panel.** Udemy, Coursera and DeepLearning.AI have a "Transcript" tab that shows the whole text with times. The site adapter reads it from the page. It covers players that draw subtitles themselves instead of using `<track>`. Also the whole lesson at once.
 3. **Subtitles as they appear on screen.** If the player draws subtitles in the page, a `MutationObserver` collects each line with `currentTime`. This covers only the parts you actually watch, with subtitles on.
-4. **No captions at all → record the tab's audio** (M5). `chrome.tabCapture` records only this tab's sound while the video plays, never the microphone. The server transcribes it on your Mac with Whisper, as vnotes already does for local files. Each continuous stretch of playing is recorded with the video time it started at, so pausing and seeking still give correct times. Chrome shows its own "this tab is being shared" marker while recording.
+4. **No captions at all → record the tab's audio** (M5). `chrome.tabCapture` records only this tab's sound while the video plays, never the microphone. The server transcribes it on your Mac with Whisper, as Notes OS already does for local files. Each continuous stretch of playing is recorded with the video time it started at, so pausing and seeking still give correct times. Chrome shows its own "this tab is being shared" marker while recording.
 
 The popup and the pill show which source is in use ("Captions: from player", "from transcript panel", "recording audio").
 
@@ -131,7 +131,7 @@ The popup and the pill show which source is in use ("Captions: from player", "fr
 | Tab in the background or window minimised | Capture pauses, and the popup says so. Captions from `textTracks` still cover the whole lesson. |
 | Fullscreen | The video rectangle is the whole viewport. Works the same. |
 | Playback at 1.5× / 2× | Times come from `currentTime`, so the timeline is right. At 2× the interval in video seconds stays 4 s, and screenshots are taken every 2 s of real time. That's within the 2-per-second limit. |
-| Server not running | The popup shows "Start the server: `vnotes serve`". The extension keeps the last ~50 frames in memory and sends them when the server is back. |
+| Server not running | The popup shows "Start the server: `notesos serve`". The extension keeps the last ~50 frames in memory and sends them when the server is back. |
 | Quizzes, readings, notebooks (no video) | Ignored in v1. |
 
 ---
@@ -140,12 +140,12 @@ The popup and the pill show which source is in use ("Captions: from player", "fr
 
 | # | Milestone | Done when |
 |---|---|---|
-| **M1** ✅ | **Pipeline accepts captured input.** `Source.kind`, capture branches in transcribe/frames, `run_captured`, render tweaks. | A fake capture job (frames copied from an existing job + captions JSON) produces the same kind of `notes.html` with `vnotes finish <id>`. |
-| **M2** ✅ | **`vnotes serve`.** Endpoints, token, background finish, status. | `curl` scripts can create a session, upload frames and captions, finish it, and get notes. |
-| **M3** ✅ | **Extension MVP (generic site).** Video detection, the automatic "Start notes?" card with per-site choices, timed screenshots, `textTracks` captions, popup, auto-finish. | On a local test page (`extension/test/page.html` playing one of the mp4s here, with a `.vtt` track), watching produces notes that match running vnotes on the same file. |
+| **M1** ✅ | **Pipeline accepts captured input.** `Source.kind`, capture branches in transcribe/frames, `run_captured`, render tweaks. | A fake capture job (frames copied from an existing job + captions JSON) produces the same kind of `notes.html` with `notesos finish <id>`. |
+| **M2** ✅ | **`notesos serve`.** Endpoints, token, background finish, status. | `curl` scripts can create a session, upload frames and captions, finish it, and get notes. |
+| **M3** ✅ | **Extension MVP (generic site).** Video detection, the automatic "Start notes?" card with per-site choices, timed screenshots, `textTracks` captions, popup, auto-finish. | On a local test page (`extension/test/page.html` playing one of the mp4s here, with a `.vtt` track), watching produces notes that match running Notes OS on the same file. |
 | **M4** 🟡 | **Site adapters.** Udemy, Coursera, DeepLearning.AI: titles, course names, transcript panel, on-screen subtitles, SPA lesson changes, DRM detection. | One real lesson on each site gives readable notes, or a clear "transcript only" message where the video is DRM-protected. |
 | **M5** ✅ | **Audio fallback.** `tabCapture` → offscreen `MediaRecorder` → chunks per continuous play run → Whisper with time offsets. | A lesson with no captions still gets a transcript. |
-| **M6** ✅ | **Course book.** `vnotes course <course>` merges finished lessons into one `notes.html`, with one part per lesson and an overall overview and glossary. | A 5-lesson course reads as one book. |
+| **M6** ✅ | **Course book.** `notesos course <course>` merges finished lessons into one `notes.html`, with one part per lesson and an overall overview and glossary. | A 5-lesson course reads as one book. |
 
 M1–M3 is the usable core, and it's built: the test lesson in `tests/extension/` goes from the prompt to finished notes.
 
@@ -161,7 +161,7 @@ M1–M3 is the usable core, and it's built: the test lesson in `tests/extension/
 
 **M5 status (built; checked in a test browser):**
 - Chrome only lets an extension use `tabCapture` after you click its toolbar button (or open its popup) on that tab; the in-page card doesn't count. So the first choice is now `video.captureStream()` in the content script: it records only the video's own sound, needs no click, and shows no "sharing" banner. Pieces go to the service worker as base64 and are uploaded like screenshots (queued while the server is down).
-- Fallback for players that refuse `captureStream` (DRM, cross-origin media): `tabCapture` → offscreen document → `MediaRecorder`, which works once you've opened the vnotes popup on that tab; the pill says so.
+- Fallback for players that refuse `captureStream` (DRM, cross-origin media): `tabCapture` → offscreen document → `MediaRecorder`, which works once you've opened the Notes OS popup on that tab; the pill says so.
 - Recording starts after 8 s of capturing playback with no captions, and stops if captions turn up (captions win). A piece ends on pause, seek, speed change, buffering, or after 60 s; each piece's start is the video time when recording actually began.
 - Server: `POST /sessions/{id}/audio` (`t`, `rate`, WebM) → `jobs/<id>/audio/a<ms>.webm` + `.json`; the same start replaces the piece. `transcribe.py` maps Whisper's times as `t + s × rate`; where rewatched pieces overlap, the earlier piece wins.
 - Checked: 3 pieces (1.5×, after a pause, after a seek) → Whisper text matched the reference transcript at the same video times 98%. Not checked: the `tabCapture` fallback, and a real site with no captions.
@@ -184,8 +184,8 @@ M1–M3 is the usable core, and it's built: the test lesson in `tests/extension/
 - **Chrome only** for v1. Edge and Brave should work as-is, since they're Chromium. Safari and Firefox aren't planned.
 
 **M6 status (built):**
-- `vnotes course` lists courses; `vnotes course "<name or part>"` writes `notes/<course>/index.html` (book reader, one page per lesson: "Lesson 2 of 5"), `course.md` and `flashcards.tsv`.
+- `notesos course` lists courses; `notesos course "<name or part>"` writes `notes/<course>/index.html` (book reader, one page per lesson: "Lesson 2 of 5"), `course.md` and `flashcards.tsv`.
 - Lessons are the finished captured lessons of that course (`status.json` done), in the order they were first watched (earliest screenshot). Course names that slugify the same are one course.
 - Each lesson page reuses the lesson's own notes and images (no copies): its chapters, its TL;DR as an intro, a link to its own notes and the lesson page. Its own title page, contents, glossary and review questions are left out; the course has one Claude call for a course overview, a merged glossary and review questions that connect lessons, cached in `course-overview.json` until the lessons change.
-- `vnotes serve` refreshes the book after each lesson's notes finish, once the course has two or more lessons; the popup shows a **Course book** button.
+- `notesos serve` refreshes the book after each lesson's notes finish, once the course has two or more lessons; the popup shows a **Course book** button.
 - Checked: 22 Python tests; a real three-lesson book (one Claude call) looked right in the browser, all images loading from the lesson folders.

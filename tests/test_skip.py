@@ -1,4 +1,4 @@
-"""Leaving out intro/outro cards and slides repeated across a course (vnotes/skip.py)."""
+"""Leaving out intro/outro cards and slides repeated across a course (notesos/skip.py)."""
 
 from __future__ import annotations
 
@@ -9,10 +9,10 @@ import imagehash
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from vnotes import skip
-from vnotes.config import Config
-from vnotes.ingest import Source
-from vnotes.util import write_json
+from notesos import skip
+from notesos.config import Config
+from notesos.ingest import Source
+from notesos.util import write_json
 
 FONT = ImageFont.load_default(size=44)
 needs_tesseract = pytest.mark.skipif(not shutil.which("tesseract"), reason="needs tesseract")

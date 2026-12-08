@@ -1,5 +1,5 @@
 (() => {
-  const KEY = 'vnotes:' + {{ title|tojson }};
+  const KEY = 'notesos:' + {{ title|tojson }};
   const pages = [...document.querySelectorAll('.page')];
   const ids = pages.map(p => p.id);
   const links = [...document.querySelectorAll('.side li a')];

@@ -12,17 +12,17 @@ It makes real Claude calls (one section and an overview).
 
 ```bash
 # 1. A test lesson made from an existing job (any job with a video file and transcript)
-.venv/bin/python tests/extension/make_clip.py jobs/<job-id> /tmp/vnotes-site
-cd /tmp/vnotes-site && python3 -m http.server 8790 --bind 127.0.0.1
+.venv/bin/python tests/extension/make_clip.py jobs/<job-id> /tmp/notesos-site
+cd /tmp/notesos-site && python3 -m http.server 8790 --bind 127.0.0.1
 
 # 2. The capture server, in another terminal
-.venv/bin/vnotes serve -p 8799
+.venv/bin/notesos serve -p 8799
 
 # 3. The test, in a folder where `npm i playwright` has been run
 CHROME="/path/to/Google Chrome for Testing" node tests/extension/e2e.js   # HEADED=1 to watch
 ```
 
-Screenshots of each step go to `$SHOTS` (default: a `vnotes-e2e-shots` folder in the system temp directory). Afterwards, delete the test lesson's `jobs/cap-*` folder and its notes.
+Screenshots of each step go to `$SHOTS` (default: a `notesos-e2e-shots` folder in the system temp directory). Afterwards, delete the test lesson's `jobs/cap-*` folder and its notes.
 
 ## Course sites (simulated)
 
@@ -37,8 +37,8 @@ Screenshots of each step go to `$SHOTS` (default: a `vnotes-e2e-shots` folder in
 It checks the course name, lesson title, site, that all 26 caption lines arrived, and that screenshots were taken. It stops before notes are made (no Claude calls) and deletes its test lessons.
 
 ```bash
-.venv/bin/vnotes serve -p 8799        # in another terminal
-SITE_DIR=/tmp/vnotes-site CHROME="/path/to/Google Chrome for Testing" node tests/extension/sites.js
+.venv/bin/notesos serve -p 8799        # in another terminal
+SITE_DIR=/tmp/notesos-site CHROME="/path/to/Google Chrome for Testing" node tests/extension/sites.js
 ```
 
 These pages imitate the sites' structure. They don't prove the real pages still look like this, so check one real lesson on each site after changes.
@@ -48,8 +48,8 @@ These pages imitate the sites' structure. They don't prove the real pages still 
 `youtube.js` loads a simulated YouTube watch page (`sites/youtube.html`) at a real youtube.com address. YouTube's player draws captions itself and only downloads them, as `/api/timedtext` in its own json3 format, when CC is on. The page plays a 5-second ad with captions of its own first. The test checks that the extension waits for the ad, switches CC on just long enough for the player to fetch the captions, reads all 26 lines, ignores the ad's captions, switches CC back off, records no sound, and drops `&t=12s` from the lesson address. No Claude calls; it deletes its test lesson.
 
 ```bash
-.venv/bin/vnotes serve -p 8799        # in another terminal
-SITE_DIR=/tmp/vnotes-site CHROME="/path/to/Google Chrome for Testing" node tests/extension/youtube.js
+.venv/bin/notesos serve -p 8799        # in another terminal
+SITE_DIR=/tmp/notesos-site CHROME="/path/to/Google Chrome for Testing" node tests/extension/youtube.js
 ```
 
 The real YouTube can't be tested this way: it refuses automated browsers (empty caption files, playback stops after ~40 s).
@@ -59,8 +59,8 @@ The real YouTube can't be tested this way: it refuses automated browsers (empty 
 `edge.js` checks what viewers actually do while watching. On a lesson with no captions (sound recorded): 0.5×, a pause, going back 15 s and 2×; each recorded piece must start at the right video time and speed. On a lesson with captions: no screenshots while paused, 0.5×, going back 15 s, 2×, then the end (which makes notes: real Claude calls, about $0.10–0.25), then playing it again from the start, which must not start another capture or remake the notes. `ONLY=A` runs just the first lesson, with no Claude calls. Delete the two `jobs/cap-*` folders and `notes/edge-lesson` afterwards.
 
 ```bash
-.venv/bin/vnotes serve -p 8799        # in another terminal
-SITE_DIR=/tmp/vnotes-site AUDIO_DIR=/tmp/vnotes-audio CHROME="/path/to/Google Chrome for Testing" node tests/extension/edge.js
+.venv/bin/notesos serve -p 8799        # in another terminal
+SITE_DIR=/tmp/notesos-site AUDIO_DIR=/tmp/notesos-audio CHROME="/path/to/Google Chrome for Testing" node tests/extension/edge.js
 ```
 
 ## Where screenshots come from
@@ -68,8 +68,8 @@ SITE_DIR=/tmp/vnotes-site AUDIO_DIR=/tmp/vnotes-audio CHROME="/path/to/Google Ch
 `grab.js` checks that screenshots are read from the video itself when the page is allowed to: full size, with nothing drawn on top. A same-site video in a 480 px player with a red box over it must give 1280 px frames without the box. Video from another site falls back to tab screenshots at the player's size. An all-black video gives no screenshots and says the player blocks them. No Claude calls; it deletes its test lessons.
 
 ```bash
-.venv/bin/vnotes serve -p 8799        # in another terminal
-SITE_DIR=/tmp/vnotes-site CHROME="/path/to/Google Chrome for Testing" node tests/extension/grab.js
+.venv/bin/notesos serve -p 8799        # in another terminal
+SITE_DIR=/tmp/notesos-site CHROME="/path/to/Google Chrome for Testing" node tests/extension/grab.js
 ```
 
 ## Screenshots on change
@@ -84,9 +84,9 @@ SITE_DIR=/tmp/vnotes-site CHROME="/path/to/Google Chrome for Testing" node tests
 No Claude calls; it deletes its test lesson.
 
 ```bash
-.venv/bin/vnotes serve -p 8799        # in another terminal
-.venv/bin/python tests/extension/make_scenes_clip.py /tmp/vnotes-scenes/scenes.webm
-SCENES_DIR=/tmp/vnotes-scenes CHROME="/path/to/Google Chrome for Testing" node tests/extension/scenes.js
+.venv/bin/notesos serve -p 8799        # in another terminal
+.venv/bin/python tests/extension/make_scenes_clip.py /tmp/notesos-scenes/scenes.webm
+SCENES_DIR=/tmp/notesos-scenes CHROME="/path/to/Google Chrome for Testing" node tests/extension/scenes.js
 ```
 
 ## Comparing notes before and after a change
@@ -106,9 +106,9 @@ SCENES_DIR=/tmp/vnotes-scenes CHROME="/path/to/Google Chrome for Testing" node t
 
 ```bash
 # A clip with sound that Chromium can play (VP8 + Opus), from any job with a video file
-ffmpeg -i <video> -t 150 -vf scale=960:-2 -c:v libvpx -deadline realtime -cpu-used 8 -b:v 600k -c:a libopus /tmp/vnotes-audio/clip.webm
-.venv/bin/vnotes serve -p 8799        # in another terminal
-AUDIO_DIR=/tmp/vnotes-audio CHROME="/path/to/Google Chrome for Testing" node tests/extension/audio.js   # prints JOB=cap-…
+ffmpeg -i <video> -t 150 -vf scale=960:-2 -c:v libvpx -deadline realtime -cpu-used 8 -b:v 600k -c:a libopus /tmp/notesos-audio/clip.webm
+.venv/bin/notesos serve -p 8799        # in another terminal
+AUDIO_DIR=/tmp/notesos-audio CHROME="/path/to/Google Chrome for Testing" node tests/extension/audio.js   # prints JOB=cap-…
 .venv/bin/python tests/extension/check_audio.py jobs/cap-… jobs/<job the clip came from>
 rm -rf jobs/cap-…
 ```

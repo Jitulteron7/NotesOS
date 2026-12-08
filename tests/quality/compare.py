@@ -27,10 +27,10 @@ sys.path.insert(0, str(ROOT))
 
 from PIL import Image  # noqa: E402
 
-from vnotes import ocr, usage  # noqa: E402
-from vnotes.config import Config  # noqa: E402
-from vnotes.ingest import Source  # noqa: E402
-from vnotes.util import read_json  # noqa: E402
+from notesos import ocr, usage  # noqa: E402
+from notesos.config import Config  # noqa: E402
+from notesos.ingest import Source  # noqa: E402
+from notesos.util import read_json  # noqa: E402
 
 # Inputs copied into each side's work folder. Everything else (sections, frames, overview, usage)
 # is worked out again, so each side really calls Claude.
@@ -100,7 +100,7 @@ def _describe(side: dict) -> str:
 
 
 def _make(side: dict) -> Path:
-    from vnotes import pipeline
+    from notesos import pipeline
 
     cfg, job = side["cfg"], side["job"]
     work = cfg.jobs_dir / job.name

@@ -1,13 +1,13 @@
 """One book per course: the finished lessons of a course, in the order you watched them.
 
-    vnotes course                 list courses with captured lessons
-    vnotes course "<course>"      write notes/<course>/index.html (+ course.md, flashcards.tsv)
+    notesos course                 list courses with captured lessons
+    notesos course "<course>"      write notes/<course>/index.html (+ course.md, flashcards.tsv)
 
 Each lesson keeps its own folder (notes/<course>/<lesson>/); the course book reuses those notes
 and their images. The only Claude call is the course overview (summary, merged glossary, review
 questions across lessons). The server rebuilds the book after every lesson without that call, keeping
 the last overview, and only writes a new one when the course has grown a lot since (AUTO_REFRESH);
-`vnotes course` and the popup's "Refresh course summary" write a new one on request.
+`notesos course` and the popup's "Refresh course summary" write a new one on request.
 """
 
 from __future__ import annotations
@@ -119,7 +119,7 @@ def _front(course: str, lessons: list[Lesson], overview: dict, covered: int | No
     lines = [f"# {overview.get('title') or course}\n", "  \n".join(meta) + "\n", "## TL;DR\n"]
     if covered is not None and covered < len(lessons):
         lines.append(f"*This summary covers {covered} of {len(lessons)} lessons. Refresh it with "
-                     "“Refresh course summary” in the extension, or `vnotes course`.*\n")
+                     "“Refresh course summary” in the extension, or `notesos course`.*\n")
     lines += [overview["tldr"].strip() + "\n", "## Key takeaways\n"]
     lines += [f"- {t}" for t in overview["key_takeaways"]]
     return "\n".join(lines) + "\n"

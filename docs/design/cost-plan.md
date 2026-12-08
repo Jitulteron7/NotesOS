@@ -17,13 +17,13 @@ Rules for every phase:
 
 **Why:** we can't see what anything costs today. Every later phase needs this to prove it worked.
 
-- New `vnotes/usage.py`:
+- New `notesos/usage.py`:
   - `record(job_dir, kind, model, usage)` appends one line per Claude call to `jobs/<id>/usage.jsonl`. It stores input, output, cache-read and cache-write tokens, and `kind` (section, overview, chapters, course).
   - A small price table in config (per model: input, output, cache read, cache write; per million tokens) turns tokens into $.
 - `llm._call` takes a `kind` and the job folder, and records `resp.usage` after every call, retries included.
 - At the end of a job, print one line: `Claude: 7 calls · 61k in / 24k out · ≈ $0.73`.
 - `status.json`, the server status and the popup show the lesson's cost.
-- New `vnotes cost [job|course]` prints a per-job or per-course total.
+- New `notesos cost [job|course]` prints a per-job or per-course total.
 - **Cost limit:** before writing sections, estimate the cost from the number of sections and images, using the average per section from past `usage.jsonl` files (or a fixed default the first time). If the estimate is over `cost_warn_usd` (default $5):
   - the CLI asks before going on;
   - the server logs a warning and carries on.
@@ -57,7 +57,7 @@ Rules for every phase:
 - After each lesson, rebuild the book page **without** a new Claude call. The lesson pages are added at once, and the last course overview is kept, with a small "summary covers N of M lessons" note.
 - Re-write the course overview only when you ask:
   - a **"Refresh course summary"** button in the popup (and on the book page through the local server);
-  - `vnotes course`, which always refreshes.
+  - `notesos course`, which always refreshes.
 - Optional automatic refresh when the course grows by a lot since the last summary (for example 5 lessons or 50%). This keeps the call count to about 6–8 per course instead of 60.
 
 **Files:** `course.py` (a `refresh_overview` flag), `server.py` (new `POST /courses/{name}/refresh`), `extension/popup.js`, `html.py` (the note).
@@ -113,7 +113,7 @@ Offline jobs don't need answers within seconds, so their section calls can go th
 - **B. Anthropic Message Batches** through the direct Anthropic API. This needs an `ANTHROPIC_API_KEY` and separate billing.
 
 **Design (either option):**
-- `vnotes run --batch` (or `batch: auto` in config for CLI runs) submits every section that isn't cached as one batch job.
+- `notesos run --batch` (or `batch: auto` in config for CLI runs) submits every section that isn't cached as one batch job.
 - It shows progress while it waits and saves the batch id in the job folder, so stopping and re-running picks the same batch back up.
 - When the batch is done, it writes the section files, then makes the overview as one normal call.
 - It falls back to normal calls if batch submission fails.
@@ -150,4 +150,4 @@ Phases 0–5 change no settings you've chosen and need no new account. Phase 7 w
 
 - All existing tests still pass, plus the new call-count tests for each phase.
 - One real lesson (captured) and one short YouTube video run end to end. Their `usage.jsonl` costs are compared with the baseline run made right after Phase 0.
-- The README gets a short "What it costs" section with `vnotes cost`.
+- The README gets a short "What it costs" section with `notesos cost`.

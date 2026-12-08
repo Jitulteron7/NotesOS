@@ -17,7 +17,7 @@ chapters: time            # time (one per section) | topic (Claude groups sectio
 section_minutes: 8
 use_chapters: true        # use YouTube chapters as section breaks when present
 
-# Capture server (vnotes serve), used by the browser extension
+# Capture server (notesos serve), used by the browser extension
 capture_port: 8765
 capture_host: 127.0.0.1   # 0.0.0.0 in Docker or on a server; every request still needs the token
 allowed_hosts: []         # names a deployed server answers to besides 127.0.0.1/localhost, e.g. [notes.example.com]
@@ -46,7 +46,7 @@ frame_interval: 4         # seconds between frames where capture on change can't
 crop: slide               # off | bars: trim black borders | slide: also crop to a slide shown on a background
 image_width: 1024          # width screenshots are sent to Claude at...
 dense_image_width: 1920    # ...and those with small text, up to this (higher quality, ~3x the image tokens)
-dense_threshold: 0.6       # how much small detail counts as "small text" (see vnotes/frames.py _fine)
+dense_threshold: 0.6       # how much small detail counts as "small text" (see notesos/frames.py _fine)
 skip_intro_outro: false    # leave out title, logo and end cards at the very start and end
 skip_course_repeats: false # leave out slides already shown in another lesson of the same course
 smart_ranking: true       # also rank screenshots by readable text and the speaker pointing at them

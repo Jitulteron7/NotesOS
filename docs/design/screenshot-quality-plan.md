@@ -16,11 +16,11 @@ Rules for every phase:
 
 | Step | Where | What it does |
 |---|---|---|
-| Capture | `extension/background.js` `shoot()` | Every 4 s of video time: a screenshot of the **visible tab** (`captureVisibleTab`), cropped to the player, at most 1280 px wide. The vnotes bar is hidden while the screenshot is taken. |
-| Store | `vnotes/server.py` `add_frame` | Saved as `frames_raw/t<ms>.jpg`; one per 4 s slot, so rewatching a part replaces it. |
-| Downloads and YouTube | `vnotes/frames.py` `_extract` | ffmpeg takes one frame every 4 s, at most 1280 px wide. |
-| Filter | `vnotes/frames.py` | Screenshots that look alike are merged and the most detailed one is kept. Anything on screen less than 6 s or with little detail is dropped. Repeats are dropped, and step-by-step slide builds are reduced to the finished slide. |
-| Choose | `vnotes/llm.py` | The top 8 per section (by time on screen and detail) go to Claude at 1024 px. Claude puts in the notes only the ones that add something. |
+| Capture | `extension/background.js` `shoot()` | Every 4 s of video time: a screenshot of the **visible tab** (`captureVisibleTab`), cropped to the player, at most 1280 px wide. The Notes OS bar is hidden while the screenshot is taken. |
+| Store | `notesos/server.py` `add_frame` | Saved as `frames_raw/t<ms>.jpg`; one per 4 s slot, so rewatching a part replaces it. |
+| Downloads and YouTube | `notesos/frames.py` `_extract` | ffmpeg takes one frame every 4 s, at most 1280 px wide. |
+| Filter | `notesos/frames.py` | Screenshots that look alike are merged and the most detailed one is kept. Anything on screen less than 6 s or with little detail is dropped. Repeats are dropped, and step-by-step slide builds are reduced to the finished slide. |
+| Choose | `notesos/llm.py` | The top 8 per section (by time on screen and detail) go to Claude at 1024 px. Claude puts in the notes only the ones that add something. |
 
 **The weak points:**
 - Screenshot quality depends on how big the player is on your screen.
@@ -60,7 +60,7 @@ Without it, "better" is a guess.
 Draw the `<video>` element onto a canvas in the page and save that, instead of screenshotting the tab.
 
 - **Full resolution:** the video's own size, often 1920×1080, however small the player is on screen. The server's 1280 px limit is raised to 1920 for these.
-- **Nothing on top:** no player controls, no captions drawn over the slide, no vnotes bar, so there's no hiding and redrawing either.
+- **Nothing on top:** no player controls, no captions drawn over the slide, no Notes OS bar, so there's no hiding and redrawing either.
 - **Background tabs:** not used yet. Chrome may stop decoding the picture of a video in a background tab, so capture still waits for the tab to be in front.
 - **Fallback:** when the page isn't allowed to read the video's pixels, it uses today's tab screenshot for that lesson. That happens with DRM (the image comes out black) and with video from another site that doesn't permit it (the canvas refuses to export). The pill shows which method is in use only when it matters.
 - **Code:** `content.js` gets a new `grabFrame(v)` that returns a JPEG, or nothing to fall back; it is sent to the service worker the same way as sound pieces. The service worker uploads it, and `shoot()` stays as the fallback.
@@ -71,7 +71,7 @@ Draw the `<video>` element onto a canvas in the page and save that, instead of s
   - **Test:** `tests/extension/grab.js`. A same-site video in a 480 px player with a red box over it gives 1280 px frames with no red; video from another site gives 480 px tab screenshots; an all-black video gives none and says "blocked". The course-site, YouTube and pause/speed tests still pass, and course-site frames are now 1280×720.
 - **Originally planned tests:**
   - New cases in `sites.js`: a same-site video (canvas path), a cross-site video without permission (fallback), and a black DRM-like video (fallback, notes from captions).
-  - Check the size of the saved screenshot and that the vnotes bar isn't in it.
+  - Check the size of the saved screenshot and that the Notes OS bar isn't in it.
 
 **Quality:** better. **Cost:** none, unless Phase 4 sends larger images to Claude.
 
@@ -102,7 +102,7 @@ Watch for changes instead of shooting blind every 4 s. Works only where Phase 1 
 
 **Quality:** better: short slides caught, no blur. **Cost:** neutral. The filter on your Mac still decides what reaches Claude; there are fewer raw screenshots to process.
 
-**Built** (`vnotes/scenes.py` offline, `sceneTick` in `content.js`; the same rules in both):
+**Built** (`notesos/scenes.py` offline, `sceneTick` in `content.js`; the same rules in both):
 - **Thumbnails:** 64×36 grey (32×18 was too coarse to see one new line of text), every 0.5 s of video.
 - **Rules:** a screenshot when at least 1% of the picture is new compared with the last screenshot and has been still for a second, while the picture as a whole is settled: no change for two samples in a row, so nothing is taken mid-fade or mid-scroll. "Still" is strict (a pixel may vary by 8 of 255), so slow fades don't pass for still.
 - **Webcam boxes and talking heads:** a pixel that keeps starting to move is "busy", and so are the pixels within 2 of it. Busy pixels never trigger a screenshot. Each burst of movement counts once, so a fade or a slide change doesn't make a pixel busy.
@@ -134,7 +134,7 @@ Watch for changes instead of shooting blind every 4 s. Works only where Phase 1 
 
 **Quality:** better: the slide fills the image, so text is larger at the same size. **Cost:** slightly lower, since there are fewer pixels to send.
 
-**Built** (`vnotes/crop.py`, applied in `frames.py` when a candidate is saved; the raw frames are kept whole):
+**Built** (`notesos/crop.py`, applied in `frames.py` when a candidate is saved; the raw frames are kept whole):
 - **Setting:** `crop` in `config.yaml`: `off`, `bars` or `slide` (the default).
 - **Black bars:** border rows and columns that are black and even are trimmed. Text is never even, so it can't be cut.
 - **Slide on a background** (`crop: slide`): a rectangle with straight edges on all four sides (each along at least 75% of its side) that covers 25–92% of the frame and is shaped from square to 2.4:1. The crop is made only if everything outside it is plain background, apart from other boxes such as a webcam box: not a single 16×16 patch of text or picture may be outside. A rectangle split by a line across its inside is two boxes, not a slide.
@@ -179,12 +179,12 @@ Watch for changes instead of shooting blind every 4 s. Works only where Phase 1 
 
 Turn this on only if the Phase 0 comparison shows the notes lose nothing.
 
-**Built** (`vnotes/skip.py`, run in `frames.py` after the filter; both off: `skip_intro_outro`, `skip_course_repeats`):
+**Built** (`notesos/skip.py`, run in `frames.py` after the filter; both off: `skip_intro_outro`, `skip_course_repeats`):
 - **Intro and outro cards:** a candidate that appears in the first or last 5% of the video (10–30 s) and has at most 5 readable words is left out.
 - **Course repeats:** a slide is left out when it looks the same (perceptual hash) as a candidate kept in another lesson of the same course, and has the same words (at least 90% in common).
   - The words check was added after the real check below.
   - A lesson only sees other lessons' kept candidates, so the first lesson made keeps the slide.
-- **Readable words:** `vnotes/ocr.py` reads them with tesseract, shared with `compare.py`. Without tesseract, neither rule skips anything.
+- **Readable words:** `notesos/ocr.py` reads them with tesseract, shared with `compare.py`. Without tesseract, neither rule skips anything.
 - **What was left out, and why,** goes to `frames_skipped.json` and the log.
 - **Real check** (your 10 lessons, no Claude calls):
   - **Intro/outro would leave out 5 frames, all reasonable.** They are talking heads or presenters with no text in the first or last seconds (the Google talk ×3, Stanford ×1, DeepLearning.AI ×1).
@@ -205,10 +205,10 @@ Turn this on only if the Phase 0 comparison shows the notes lose nothing.
 
 **Quality:** neutral at best, and could drop a useful image if too strict, so it stays off until the comparison is clean. **Cost:** about 8–12% lower when on.
 
-**Built** (`vnotes/rank.py`, run in `pipeline.py` once the transcript is known):
+**Built** (`notesos/rank.py`, run in `pipeline.py` once the transcript is known):
 - **Settings:** `smart_ranking` (on since 2026-12-07, at your request, before a notes comparison) and `min_frame_score` (off). Without tesseract installed, ranking falls back to time on screen and detail (plus cues).
 - **Score:** time on screen (up to 1) + half the detail score (up to 0.5) + readable words (up to 1, at 40 words) + 0.3 for a cue.
-  - Words are read with tesseract (`vnotes/ocr.py`), 4 at a time, and saved in `frames.json` so they're read once.
+  - Words are read with tesseract (`notesos/ocr.py`), 4 at a time, and saved in `frames.json` so they're read once.
   - A cue is the speaker pointing at the screen while the candidate is shown ("this slide", "as you can see", "here's the code", "on the left"...).
 - **Threshold:** `min_frame_score` sends only candidates scoring at least that much, but always the best 2 of each section.
 - **Dry run** (4 lessons, no Claude calls; OCR took 1–4 s a lesson):

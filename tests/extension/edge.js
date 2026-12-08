@@ -12,8 +12,8 @@ const ROOT = path.resolve(__dirname, "../..");
 const EXT = path.join(ROOT, "extension");
 const SITE = process.env.SITE_DIR, AUDIO = process.env.AUDIO_DIR;
 const SERVER = process.env.SERVER || "http://127.0.0.1:8799";
-const TOKEN = fs.readFileSync(path.join(os.homedir(), ".vnotes/token"), "utf8").trim();
-const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Vnotes-Token": TOKEN } })).json();
+const TOKEN = fs.readFileSync(path.join(os.homedir(), ".notesos/token"), "utf8").trim();
+const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Notesos-Token": TOKEN } })).json();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const URL_A = "https://lessons.example.test/course/edge/lesson/no-captions";
 const URL_B = "https://lessons.example.test/course/edge/lesson/with-captions";
@@ -52,11 +52,11 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   const tab = await ctx.newPage();
   tab.on("pageerror", (e) => problems.push("page error: " + e.message));
   const v = (js) => tab.evaluate(`(() => { const v = document.getElementById("v"); ${js} })()`);
-  const pill = () => tab.locator("vnotes-ui .pill .msg").innerText().catch(() => "");
+  const pill = () => tab.locator("notesos-ui .pill .msg").innerText().catch(() => "");
   const session = async (url) => (await api("/sessions")).filter((x) => x.url === url);
   const start = async () => {
     await v("return v.play()");
-    const card = tab.locator("vnotes-ui .card");
+    const card = tab.locator("notesos-ui .card");
     await card.waitFor({ timeout: 10000 });
     await card.getByText("Start", { exact: true }).click();
   };
@@ -88,7 +88,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
     check(Math.abs(pieces[2].t - (tBack - 15)) < 1.5, `piece 3 starts 15 s back (${pieces[2].t.toFixed(1)} vs ${(tBack - 15).toFixed(1)})`);
     check(pieces[3].rate === 2, "piece 4 recorded at 2x");
   }
-  await tab.locator("vnotes-ui .pill").getByTitle("Stop without making notes").click();
+  await tab.locator("notesos-ui .pill").getByTitle("Stop without making notes").click();
   await sleep(1500);
   console.log(`JOB_A=${a.job_id}`);
   if (process.env.ONLY === "A") {
@@ -130,7 +130,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   await v("v.playbackRate = 1; v.currentTime = 0; return v.play()");
   await sleep(15000);
   const again = await session(URL_B);
-  const card = await tab.locator("vnotes-ui .card").count();
+  const card = await tab.locator("notesos-ui .card").count();
   console.log(`     replay: sessions ${again.length}, state ${again[0].state}, card ${card}, pill "${await pill()}"`);
   check(again.length === 1 && again[0].state === "done", "replay doesn't start another capture");
   check(!notesTime || fs.statSync(b.notes_path).mtimeMs === notesTime, "replay doesn't remake the notes");

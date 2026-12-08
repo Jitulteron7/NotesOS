@@ -1,4 +1,4 @@
-"""Screenshots on change (vnotes/scenes.py) and how the frame filter uses the timeline."""
+"""Screenshots on change (notesos/scenes.py) and how the frame filter uses the timeline."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from vnotes import frames, scenes
-from vnotes.config import Config
+from notesos import frames, scenes
+from notesos.config import Config
 
 W, H = scenes.THUMB_W, scenes.THUMB_H
 rng = np.random.default_rng(1)

@@ -15,10 +15,10 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from vnotes.config import Config  # noqa: E402
-from vnotes.frames import find_frames  # noqa: E402
-from vnotes.ingest import Source, capture_job_id, load_capture  # noqa: E402
-from vnotes.transcribe import transcribe  # noqa: E402
+from notesos.config import Config  # noqa: E402
+from notesos.frames import find_frames  # noqa: E402
+from notesos.ingest import Source, capture_job_id, load_capture  # noqa: E402
+from notesos.transcribe import transcribe  # noqa: E402
 
 
 def _slide(path: Path, label: str) -> None:
@@ -127,7 +127,7 @@ class _FakeWhisper:
 
 
 def test_recorded_audio_times_map_to_the_video(monkeypatch):
-    from vnotes import transcribe as tr
+    from notesos import transcribe as tr
 
     with tempfile.TemporaryDirectory() as d:
         src, job = _job(Path(d), {}, [])
@@ -148,7 +148,7 @@ def test_recorded_audio_times_map_to_the_video(monkeypatch):
 
 
 def test_captions_win_over_recorded_audio(monkeypatch):
-    from vnotes import transcribe as tr
+    from notesos import transcribe as tr
 
     with tempfile.TemporaryDirectory() as d:
         src, job = _job(Path(d), {}, [{"start": 0, "end": 2, "text": "from captions"}])
@@ -161,7 +161,7 @@ def test_captions_win_over_recorded_audio(monkeypatch):
 def test_screenshot_settings_rebuild_frames_style_does_not(monkeypatch):
     """Changing crop or screenshots rebuilds frames.json. Changing only the note style keeps it
     and writes new section notes, because those are cached by what the Claude call sends."""
-    from vnotes import crop, llm, pipeline
+    from notesos import crop, llm, pipeline
 
     modes = []
     real_save = crop.save

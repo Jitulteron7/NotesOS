@@ -1,21 +1,21 @@
-# Start the capture server:   docker compose up -d     (token: docker compose logs vnotes)
-# Make notes from a video:    docker compose run --rm vnotes "https://www.youtube.com/watch?v=VIDEO_ID"
-#                             docker compose run --rm vnotes lecture.mp4    (a file in this folder)
+# Start the capture server:   docker compose up -d     (token: docker compose logs notesos)
+# Make notes from a video:    docker compose run --rm notesos "https://www.youtube.com/watch?v=VIDEO_ID"
+#                             docker compose run --rm notesos lecture.mp4    (a file in this folder)
 
 services:
-  vnotes:
+  notesos:
     build: .
-    image: vnotes:local
+    image: notesos:local
     ports:
       - "127.0.0.1:8765:8765"   # only this machine; the extension's default server URL
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - .:/data                               # config.yaml, jobs/, notes/ and your videos, as when run natively
-      - vnotes-home:/home/vnotes/.vnotes      # the extension token survives restarts
-      - whisper-cache:/home/vnotes/.cache     # Whisper models are downloaded once
+      - notesos-home:/home/notesos/.notesos      # the extension token survives restarts
+      - whisper-cache:/home/notesos/.cache     # Whisper models are downloaded once
     restart: unless-stopped
 
 volumes:
-  vnotes-home:
+  notesos-home:
   whisper-cache:

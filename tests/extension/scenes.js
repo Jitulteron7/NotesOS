@@ -14,8 +14,8 @@ const ROOT = path.resolve(__dirname, "../..");
 const EXT = path.join(ROOT, "extension");
 const DIR = process.env.SCENES_DIR;
 const SERVER = process.env.SERVER || "http://127.0.0.1:8799";
-const TOKEN = fs.readFileSync(path.join(os.homedir(), ".vnotes/token"), "utf8").trim();
-const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Vnotes-Token": TOKEN } })).json();
+const TOKEN = fs.readFileSync(path.join(os.homedir(), ".notesos/token"), "utf8").trim();
+const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Notesos-Token": TOKEN } })).json();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const URL_ = "https://lessons.example.test/course/scenes/lesson/changes";
 
@@ -60,7 +60,7 @@ const widthOf = (file) => Number(execFileSync("ffprobe", ["-v", "error", "-show_
   tab.on("pageerror", (e) => problems.push(`page error ${e.message}`));
   await tab.goto(URL_);
   await tab.evaluate(() => document.getElementById("v").play());
-  const card = tab.locator("vnotes-ui .card");
+  const card = tab.locator("notesos-ui .card");
   await card.waitFor({ timeout: 10000 });
   await card.getByText("Start", { exact: true }).click();
   const at = () => tab.evaluate(() => document.getElementById("v").currentTime);
@@ -77,7 +77,7 @@ const widthOf = (file) => Number(execFileSync("ffprobe", ["-v", "error", "-show_
   check(Math.abs(back - 2) < 0.2, `went back to ${back.toFixed(2)} s`);
   await until(44.5);
   await tab.evaluate(() => document.getElementById("v").pause());
-  await tab.locator("vnotes-ui .pill").getByTitle("Stop without making notes").click();
+  await tab.locator("notesos-ui .pill").getByTitle("Stop without making notes").click();
   await sleep(1500);
 
   const sess = (await api("/sessions")).find((x) => x.url === URL_);

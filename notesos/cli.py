@@ -12,7 +12,7 @@ from .pipeline import run, run_captured
 
 
 class _DefaultToMake(TyperGroup):
-    """`vnotes <url or file>` is short for `vnotes make <url or file>`."""
+    """`notesos <url or file>` is short for `notesos make <url or file>`."""
 
     def parse_args(self, ctx, args):
         if args and args[0] not in self.commands and args[0] not in ctx.help_option_names:
@@ -26,7 +26,7 @@ app = typer.Typer(
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
     help="Turn a YouTube video or local video file into Markdown notes with screenshots: "
-         "`vnotes <url or file>`.",
+         "`notesos <url or file>`.",
 )
 
 ConfigFile = Annotated[Path, typer.Option("-c", "--config", help="settings file")]
@@ -185,7 +185,7 @@ def course(
     courses = find_lessons(cfg)
     if not name:
         if not courses:
-            print("No finished course lessons yet. Capture some with the browser extension and `vnotes serve`.")
+            print("No finished course lessons yet. Capture some with the browser extension and `notesos serve`.")
         for course_name, lessons in courses.items():
             print(f"{course_name}  ({len(lessons)} lesson{'s' if len(lessons) != 1 else ''})")
         return
@@ -223,7 +223,7 @@ def serve(
 
 
 def main(argv: list[str] | None = None):
-    app(args=argv, prog_name="vnotes")
+    app(args=argv, prog_name="notesos")
 
 
 if __name__ == "__main__":

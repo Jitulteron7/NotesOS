@@ -1,5 +1,5 @@
 // Service worker: takes the screenshots (content scripts can't), crops them to the video,
-// and sends everything to `vnotes serve`. The content script decides *when*; this does the work.
+// and sends everything to `notesos serve`. The content script decides *when*; this does the work.
 
 import { api, ApiError, baseUrl, notesLink, settings } from "./api.js";
 import { looksLikeChapters, parseCaptions, parseYouTubeJson3 } from "./captions.js";

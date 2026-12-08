@@ -20,7 +20,7 @@ def _md(text: str, toc: bool = False) -> Markup:
     return Markup(markdown.markdown(text, extensions=exts, output_format="html"))
 
 
-_env = Environment(loader=PackageLoader("vnotes"), autoescape=select_autoescape(["html"]),
+_env = Environment(loader=PackageLoader("notesos"), autoescape=select_autoescape(["html"]),
                    trim_blocks=True, lstrip_blocks=True)
 _env.filters.update(md=_md, ts=fmt_ts)
 

@@ -1,11 +1,11 @@
 # Architecture
 
-vnotes has two ways in and one pipeline:
+Notes OS has two ways in and one pipeline:
 
 ```
-YouTube URL / video file ──► vnotes (CLI) ───────────────────┐
+YouTube URL / video file ──► notesos (CLI) ───────────────────┐
                                                              ├──► pipeline ──► notes/<title>/
-Lesson in Chrome ──► extension ──► vnotes serve (HTTP API) ──┘
+Lesson in Chrome ──► extension ──► notesos serve (HTTP API) ──┘
 ```
 
 Both write to `jobs/<id>/` (a cache of every step) and `notes/` (the result). The Python backend is the same whether it runs natively or in Docker. The extension always runs in Chrome.
@@ -14,13 +14,13 @@ Both write to `jobs/<id>/` (a cache of every step) and `notes/` (the result). Th
 
 | Path | What's there |
 |---|---|
-| `vnotes/` | The Python package: CLI, pipeline, capture server |
+| `notesos/` | The Python package: CLI, pipeline, capture server |
 | `extension/` | Chrome extension (Manifest V3), plain JavaScript, no build step |
 | `tests/` | Unit tests (`pytest`, no Claude calls); `tests/extension/` browser tests; `tests/quality/` notes comparisons |
 | `docs/` | This page; `docs/design/` holds the design plans written while building each feature |
 | `Dockerfile`, `docker-compose.yml` | The backend image |
 
-## The pipeline (`vnotes/`)
+## The pipeline (`notesos/`)
 
 `pipeline.py` runs these stages in order. Each saves its result in `jobs/<id>/`, so a rerun picks up where the last one stopped.
 
@@ -38,18 +38,18 @@ Around it:
 
 | Module | Does |
 |---|---|
-| `cli.py` | `vnotes`, `vnotes serve`, `vnotes course`, `vnotes finish`, `vnotes cost` |
+| `cli.py` | `notesos`, `notesos serve`, `notesos course`, `notesos finish`, `notesos cost` |
 | `config.py` | Settings from `config.yaml`, overridden by flags |
 | `server.py` | FastAPI capture server for the extension |
 | `course.py` | Course books that join a course's lessons |
 | `usage.py` | Cost of every Claude call, in `jobs/<id>/usage.jsonl` |
 | `util.py` | Small shared helpers (JSON files, logging, subprocess) |
 
-## Capture server (`vnotes/server.py`)
+## Capture server (`notesos/server.py`)
 
 - Receives sessions, screenshots, captions, audio pieces and a timeline of picture changes, and stores them in `jobs/cap-<id>/`.
 - When a lesson ends, it runs the same pipeline from the frames stage onward and serves the notes under `/notes`.
-- Every request except `/health` and `/notes` needs the token from `~/.vnotes/token`. A Host check guards against DNS rebinding; `allowed_hosts` adds names for a deployed server.
+- Every request except `/health` and `/notes` needs the token from `~/.notesos/token`. A Host check guards against DNS rebinding; `allowed_hosts` adds names for a deployed server.
 - Listens on `127.0.0.1` by default; `--host 0.0.0.0` (as in Docker) to be reachable from outside the process.
 
 ## Chrome extension (`extension/`)

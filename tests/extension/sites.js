@@ -7,11 +7,11 @@ const EXT = path.join(ROOT, "extension");
 const EXE = process.env.CHROME || undefined;
 const SITE = process.env.SITE_DIR; // folder from make_clip.py (clip.mp4, clip.vtt)
 const PAGES = path.join(__dirname, "sites");
-const OUT = process.env.SHOTS || path.join(os.tmpdir(), "vnotes-e2e-shots");
+const OUT = process.env.SHOTS || path.join(os.tmpdir(), "notesos-e2e-shots");
 const JOBS = path.join(ROOT, "jobs");
 const SERVER = process.env.SERVER || "http://127.0.0.1:8799";
-const TOKEN = fs.readFileSync(path.join(os.homedir(), ".vnotes/token"), "utf8").trim();
-const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Vnotes-Token": TOKEN } })).json();
+const TOKEN = fs.readFileSync(path.join(os.homedir(), ".notesos/token"), "utf8").trim();
+const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Notesos-Token": TOKEN } })).json();
 const file = (p, type, extra = {}) => (route) => route.fulfill({ path: p, headers: { "content-type": type, ...extra } });
 const vtt = (p) => file(p, "text/vtt", { "access-control-allow-origin": "*" });
 
@@ -86,16 +86,16 @@ const CASES = [
     await page.goto(c.url);
     await page.waitForTimeout(500);
     await page.evaluate(`(${c.video})().play()`);
-    const card = page.locator("vnotes-ui .card");
+    const card = page.locator("notesos-ui .card");
     await card.waitFor({ timeout: 10000 });
     const cardText = (await card.locator(".sub").innerText());
     await card.getByText("Start", { exact: true }).click();
     await page.evaluate(`(${c.video})().playbackRate = 3`);
     await page.waitForTimeout(20000);
-    const pill = (await page.locator("vnotes-ui .pill").innerText()).replace(/\s+/g, " ");
+    const pill = (await page.locator("notesos-ui .pill").innerText()).replace(/\s+/g, " ");
     const sess = (await api("/sessions")).find((x) => x.url === (c.lesson || c.url));
     await page.screenshot({ path: `${OUT}/m4-${c.name}.png` });
-    await page.locator("vnotes-ui .pill [data-a=stop]").click();
+    await page.locator("notesos-ui .pill [data-a=stop]").click();
     c.jobDir = `${JOBS}/${sess.job_id}`;
 
     const raw = fs.readdirSync(`${JOBS}/${sess.job_id}/frames_raw`).sort();

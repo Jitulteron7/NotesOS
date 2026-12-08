@@ -1,13 +1,13 @@
 # Privacy
 
-vnotes has no servers of its own and collects nothing about you. It runs on your computer (or a server you run), and the only outside service it calls is the Claude API you configure.
+Notes OS has no servers of its own and collects nothing about you. It runs on your computer (or a server you run), and the only outside service it calls is the Claude API you configure.
 
 ## What stays on your machine
 
 - Videos, transcripts, screenshots and notes, in `jobs/` and `notes/`.
 - Sound recorded from a lesson with no captions, transcribed locally with Whisper.
-- The extension token, in `~/.vnotes/token` and in Chrome's extension storage.
-- Note defaults you set in the extension's options, in `~/.vnotes/note-settings.json` on the machine running the server. They are not stored in Chrome sync.
+- The extension token, in `~/.notesos/token` and in Chrome's extension storage.
+- Note defaults you set in the extension's options, in `~/.notesos/note-settings.json` on the machine running the server. They are not stored in Chrome sync.
 - Text read from screenshots with tesseract.
 
 ## What is sent to Claude
@@ -23,4 +23,4 @@ To write notes, each section's transcript and the chosen screenshots go to Anthr
 
 ## YouTube and course sites
 
-Downloading from YouTube is against YouTube's terms, and course sites have their own terms. Use vnotes for personal study, and don't share notes or screenshots made from paid courses.
+Downloading from YouTube is against YouTube's terms, and course sites have their own terms. Use Notes OS for personal study, and don't share notes or screenshots made from paid courses.

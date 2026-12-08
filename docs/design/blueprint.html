@@ -111,7 +111,7 @@ flowchart LR
     <li><strong><code>time</code></strong> (default): one chapter per section, cut at YouTube chapter markers or every ~8 minutes. No extra cost.</li>
     <li><strong><code>topic</code></strong>: one small extra Claude call groups consecutive sections into chapters by subject, like a book. If the grouping comes back invalid, it falls back to <code>time</code>.</li>
   </ul>
-  <p class="tool">Example: <code>vnotes lecture.mp4 --format book,markdown --chapters topic</code></p>
+  <p class="tool">Example: <code>notesos lecture.mp4 --format book,markdown --chapters topic</code></p>
 </section>
 
 <section>
@@ -129,8 +129,8 @@ flowchart LR
 <pre class="tree">video_notes_generator/
 ├── pyproject.toml
 ├── config.example.yaml
-├── vnotes/
-│   ├── cli.py            # vnotes &lt;url|file&gt; --style study --out notes/
+├── notesos/
+│   ├── cli.py            # notesos &lt;url|file&gt; --style study --out notes/
 │   ├── pipeline.py       # runs stages, skips finished ones
 │   ├── ingest.py         # yt-dlp / local file
 │   ├── transcribe.py     # captions → whisper fallback

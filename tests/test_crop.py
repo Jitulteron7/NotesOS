@@ -1,4 +1,4 @@
-"""Cropping screenshots to their content (vnotes/crop.py), on made-up frames."""
+"""Cropping screenshots to their content (notesos/crop.py), on made-up frames."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw, ImageFont
 
-from vnotes import crop
+from notesos import crop
 
 W, H = 1280, 720
 FONT = ImageFont.load_default(size=36)

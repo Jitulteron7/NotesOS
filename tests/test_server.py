@@ -11,12 +11,12 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from vnotes import pipeline
-from vnotes.config import Config
-from vnotes.server import create_app, load_token
+from notesos import pipeline
+from notesos.config import Config
+from notesos.server import create_app, load_token
 
 TOKEN = "test-token"
-H = {"X-Vnotes-Token": TOKEN}
+H = {"X-Notesos-Token": TOKEN}
 
 
 @pytest.fixture
@@ -45,10 +45,10 @@ def _session(client) -> str:
 
 def test_token_required(env):
     client, _ = env
-    assert client.get("/health").json() == {"ok": True, "app": "vnotes", "authorized": False}
+    assert client.get("/health").json() == {"ok": True, "app": "notesos", "authorized": False}
     assert client.get("/health", headers=H).json()["authorized"] is True
     assert client.get("/sessions").status_code == 401
-    assert client.get("/sessions", headers={"X-Vnotes-Token": "wrong"}).status_code == 401
+    assert client.get("/sessions", headers={"X-Notesos-Token": "wrong"}).status_code == 401
 
 
 def test_unknown_host_rejected(env):
@@ -203,7 +203,7 @@ def test_bad_audio_inputs(env):
 
 
 def test_cost_shown_and_course_refresh_runs_in_background(env, monkeypatch):
-    from vnotes import course, usage
+    from notesos import course, usage
 
     client, cfg = env
     job = _session(client)
@@ -329,7 +329,7 @@ def test_finish_without_overrides_uses_the_server_config(env, monkeypatch):
 
 
 def test_course_refresh_uses_the_lessons_settings(env, monkeypatch):
-    from vnotes import course
+    from notesos import course
 
     client, cfg = env
     job = _session(client)

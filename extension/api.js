@@ -1,4 +1,4 @@
-// Talking to `vnotes serve`. Shared by the service worker, popup and options page.
+// Talking to `notesos serve`. Shared by the service worker, popup and options page.
 
 export const DEFAULTS = { server: "http://127.0.0.1:8765", token: "" };
 
@@ -15,7 +15,7 @@ export class ApiError extends Error {
 
 export async function api(path, { method = "GET", json, form } = {}) {
   const { server, token } = await settings();
-  const headers = { "X-Vnotes-Token": token };
+  const headers = { "X-Notesos-Token": token };
   let body;
   if (json !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -27,7 +27,7 @@ export async function api(path, { method = "GET", json, form } = {}) {
   try {
     res = await fetch(baseUrl(server) + path, { method, headers, body });
   } catch {
-    throw new ApiError("offline", "The vnotes server isn't running. Start it with: vnotes serve");
+    throw new ApiError("offline", "The Notes OS server isn't running. Start it with: notesos serve");
   }
   if (res.status === 401) {
     throw new ApiError("token", "Wrong or missing token. Paste it in the extension's options.");
@@ -47,9 +47,9 @@ export function baseUrl(server) {
 export async function checkServer() {
   try {
     const h = await api("/health");
-    if (h.app !== "vnotes") return { state: "offline", message: "Something else is running at that address." };
+    if (h.app !== "notesos") return { state: "offline", message: "Something else is running at that address." };
     return h.authorized
-      ? { state: "ok", message: "Connected to vnotes" }
+      ? { state: "ok", message: "Connected to Notes OS" }
       : { state: "token", message: "Connected, but the token is wrong or missing." };
   } catch (e) {
     return { state: e.kind || "offline", message: e.message };
