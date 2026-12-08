@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Notes OS">
+  <rect width="128" height="128" rx="28" fill="#2563eb"/>
+  <rect x="26" y="41" width="47" height="10" rx="5" fill="#fff"/>
+  <rect x="26" y="64" width="36" height="10" rx="5" fill="#fff"/>
+  <rect x="26" y="87" width="42" height="10" rx="5" fill="#fff"/>
+  <circle cx="89" cy="89" r="12" fill="#ed4446"/>
+</svg>

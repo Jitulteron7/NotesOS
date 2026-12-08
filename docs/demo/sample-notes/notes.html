@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How Retrieval-Augmented Generation Works</title>
+<style>
+:root{--bg:#fbfbfa;--panel:#f3f4f2;--fg:#1d2128;--muted:#5d6470;--line:#e3e5e8;--accent:#2b59c3;--soft:#eef2fb;--code:#eef0f2;--ok:#2f8a4e}
+@media (prefers-color-scheme: dark){:root{--bg:#14171c;--panel:#191d23;--fg:#e3e6eb;--muted:#9aa2ae;--line:#2b3038;--accent:#8fb0ff;--soft:#1c2433;--code:#1f242c;--ok:#6cc58c;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:17px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif}
+.prose{max-width:760px}
+.prose h1{font-size:2rem;line-height:1.2;margin:0 0 16px;text-wrap:balance}
+.prose h2{font-size:1.4rem;line-height:1.3;margin:40px 0 8px;text-wrap:balance}
+.prose h3{font-size:1.15rem;margin:32px 0 8px}
+.prose h4{font-size:1rem;margin:24px 0 6px}
+.prose p,.prose ul,.prose ol,.prose table,.prose pre,.prose blockquote{margin:0 0 14px}
+.prose a{color:var(--accent);text-decoration:none} .prose a:hover{text-decoration:underline}
+.prose img{display:block;max-width:100%;height:auto;margin:20px 0 6px;border:1px solid var(--line);border-radius:8px}
+.prose em{color:inherit}
+.prose p>img+em,.prose p>em:first-child:last-child{color:var(--muted);font-size:.9rem}
+.prose table{border-collapse:collapse;display:block;overflow-x:auto;font-size:.95rem}
+.prose th,.prose td{border:1px solid var(--line);padding:8px 12px;text-align:left;vertical-align:top}
+.prose th{background:var(--soft)}
+.prose code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.88em}
+.prose pre{background:var(--code);padding:14px;border-radius:8px;overflow-x:auto} .prose pre code{padding:0;background:none}
+.prose blockquote{margin-left:0;padding:10px 16px;background:var(--soft);border-radius:8px;border-left:3px solid var(--accent)}
+.prose blockquote p{margin:0 0 6px}
+.prose details{margin:4px 0 0;color:var(--muted)} .prose summary{cursor:pointer;color:var(--accent)}
+.prose li{margin-bottom:4px}.app{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);padding:24px 16px}
+.side .book-title{font-weight:650;line-height:1.3;margin:0 8px 4px}
+.side .progress{color:var(--muted);font-size:.85rem;margin:0 8px 16px}
+.bar{height:4px;background:var(--line);border-radius:2px;margin:0 8px 18px;overflow:hidden}
+.bar span{display:block;height:100%;background:var(--ok);width:0;transition:width .3s}
+.side ol{list-style:none;margin:0;padding:0}
+.side li a{display:grid;grid-template-columns:22px 1fr auto;gap:6px;align-items:baseline;padding:7px 8px;border-radius:6px;color:var(--fg);text-decoration:none;font-size:.93rem;line-height:1.35}
+.side li a:hover{background:var(--soft)}
+.side li a[aria-current="page"]{background:var(--soft);color:var(--accent);font-weight:600}
+.side .num{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.85rem}
+.side .ts{color:var(--muted);font-size:.78rem;font-variant-numeric:tabular-nums}
+.side .tick{color:var(--ok);font-size:.8rem}
+.side .sep{height:1px;background:var(--line);margin:10px 8px}
+.content{padding:40px 48px 64px;min-width:0}
+.eyebrow{color:var(--muted);font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;margin:0 0 6px}
+.page[hidden]{display:none}
+.pager{display:flex;justify-content:space-between;gap:12px;max-width:760px;margin-top:48px;padding-top:20px;border-top:1px solid var(--line)}
+.pager a{display:flex;flex-direction:column;gap:2px;max-width:48%;padding:10px 14px;border:1px solid var(--line);border-radius:8px;color:var(--fg);text-decoration:none}
+.pager a:hover{border-color:var(--accent)}
+.pager a small{color:var(--muted);font-size:.78rem}
+.pager a.next{margin-left:auto;text-align:right}
+.pager a[hidden]{display:none}
+.chapter-list{list-style:none;padding:0}
+.chapter-list li{margin:0}
+.chapter-list a{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);color:var(--fg)}
+.chapter-list a:hover{color:var(--accent);text-decoration:none}
+.chapter-list .ts{color:var(--muted);font-size:.85rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+.topbar{display:none}
+.hint{color:var(--muted);font-size:.8rem;margin:16px 8px 0}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:860px){
+  .app{grid-template-columns:1fr}
+  .side{position:fixed;inset:0 25% 0 0;z-index:20;transform:translateX(-105%);transition:transform .2s;box-shadow:0 0 40px rgba(0,0,0,.25)}
+  .side.open{transform:none}
+  .topbar{display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:10;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 16px}
+  .topbar button{white-space:nowrap;flex:none;font:inherit;font-size:.9rem;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--fg)}
+  .topbar span{font-size:.9rem;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .content{padding:24px 16px 48px}
+  .hint{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}</style>
+</head>
+<body>
+<div class="topbar"><button type="button" aria-label="Show contents">☰ Contents</button><span></span></div>
+<div class="app">
+  <nav class="side" aria-label="Chapters">
+    <p class="book-title">How Retrieval-Augmented Generation Works</p>
+    <p class="progress"></p>
+    <div class="bar"><span></span></div>
+    <ol>
+      <li><a href="#start"><span class="num">·</span><span class="label">Overview</span><span></span></a></li>
+      <li><a href="#ch-1"><span class="num">1</span><span class="label">Why models need outside knowledge</span><span class="ts"><span class="tick"></span> 0:00</span></a></li>
+      <li><a href="#ch-2"><span class="num">2</span><span class="label">The retrieval pipeline</span><span class="ts"><span class="tick"></span> 3:35</span></a></li>
+      <li><a href="#ch-3"><span class="num">3</span><span class="label">Chunking and embeddings</span><span class="ts"><span class="tick"></span> 8:25</span></a></li>
+      <li><a href="#ch-4"><span class="num">4</span><span class="label">Checking the answers</span><span class="ts"><span class="tick"></span> 12:25</span></a></li>
+    </ol>
+    <div class="sep"></div>
+    <ol>
+      <li><a href="#glossary"><span class="num">·</span><span class="label">Glossary</span><span></span></a></li>
+      <li><a href="#review"><span class="num">·</span><span class="label">Review questions</span><span></span></a></li>
+    </ol>
+    <p class="hint">Use ← and → to turn pages.</p>
+  </nav>
+  <main class="content">
+    <article class="page prose" id="start">
+      <h1>How Retrieval-Augmented Generation Works</h1>
+<p><strong>Source:</strong> demo-lecture.mp4<br>
+<strong>Channel:</strong> Notes OS demo<br>
+<strong>Length:</strong> 14:20<br>
+<strong>Notes made:</strong> 2026-12-08</p>
+<h2>TL;DR</h2>
+<p>Language models only know their training data, so RAG looks up relevant passages for each question and gives them to the model as an open book. The lecture walks through the pipeline, how chunk size and overlap change what the search can find, and how to test the search and the answer separately.</p>
+<h2>Key takeaways</h2>
+<ul>
+<li>RAG answers from passages retrieved at question time instead of from the model's memory.</li>
+<li>Updating the document store updates the answers, with no retraining.</li>
+<li>Chunk size trades precision against context; about 500 tokens is a sensible starting point.</li>
+<li>Tell the model to answer only from the passages, or it will fall back on memory.</li>
+<li>Check retrieval hit rate first: a passage that isn't retrieved can't be fixed by a better prompt.</li>
+</ul>
+      <h2>Chapters</h2>
+      <ol class="chapter-list">
+        <li><a href="#ch-1"><span>1. Why models need outside knowledge</span><span class="ts">0:00</span></a></li>
+        <li><a href="#ch-2"><span>2. The retrieval pipeline</span><span class="ts">3:35</span></a></li>
+        <li><a href="#ch-3"><span>3. Chunking and embeddings</span><span class="ts">8:25</span></a></li>
+        <li><a href="#ch-4"><span>4. Checking the answers</span><span class="ts">12:25</span></a></li>
+      </ol>
+    </article>
+    <article class="page prose" id="ch-1" hidden>
+      <p class="eyebrow">Chapter 1 of 4</p>
+      <h1>Why models need outside knowledge</h1>
+      <p><code>0:00</code></p>
+<p>A language model only knows what was in its training data, and that data stops at a cutoff date. Ask it about last week's release notes or your company's refund policy and it either admits it doesn't know or, worse, makes something up.</p>
+<p><img alt="Title slide: giving language models an open book" src="images/f001.jpg">
+<em>Title slide: giving language models an open book</em> — <code>0:12</code></p>
+<p><strong>Retrieval-augmented generation (RAG)</strong> gives the model an open book. Before it answers, the system looks up relevant passages and pastes them into the prompt, so the model answers <em>from those passages</em> instead of from memory.</p>
+<p>The speaker names two benefits:</p>
+<ul>
+<li><strong>Freshness.</strong> Update the document store and the answers change. No retraining.</li>
+<li><strong>Traceability.</strong> Every answer can point at the passages it was based on, so a reader can check it.</li>
+</ul>
+<blockquote>
+<p><strong>Key points</strong>
+- Models only know their training data, which has a cutoff
+- RAG looks up passages first and answers from them
+- Updating documents updates answers without retraining</p>
+</blockquote>
+    </article>
+    <article class="page prose" id="ch-2" hidden>
+      <p class="eyebrow">Chapter 2 of 4</p>
+      <h1>The retrieval pipeline</h1>
+      <p><code>3:35</code></p>
+<p>Retrieval has two phases. Indexing happens once, offline. Retrieval happens on every question.</p>
+<p><img alt="The retrieval pipeline from question to answer" src="images/f002.jpg">
+<em>The retrieval pipeline from question to answer</em> — <code>4:06</code></p>
+<ol>
+<li><strong>Embed the question.</strong> An embedding model turns the question into a vector, a list of numbers that places it near texts with a similar meaning.</li>
+<li><strong>Search the vector store.</strong> Find the stored passages whose vectors are closest to the question's.</li>
+<li><strong>Keep the top <em>k</em>.</strong> Four to eight passages is typical. More adds noise and cost.</li>
+<li><strong>Build the prompt.</strong> Put the passages first, then the question, and tell the model to answer only from them.</li>
+<li><strong>Answer, with sources.</strong> Return the answer along with which passages were used.</li>
+</ol>
+<blockquote>
+<p>The most common mistake is skipping step 4's instruction. Without "answer only from the passages", models happily fall back on memory.</p>
+<p><strong>Key points</strong>
+- Index once offline, retrieve on every question
+- Embeddings place similar meanings close together
+- Tell the model to answer only from the passages</p>
+</blockquote>
+    </article>
+    <article class="page prose" id="ch-3" hidden>
+      <p class="eyebrow">Chapter 3 of 4</p>
+      <h1>Chunking and embeddings</h1>
+      <p><code>8:25</code></p>
+<p>Documents are split into <strong>chunks</strong> before they are embedded. The split decides what the search can find.</p>
+<p><img alt="Indexing and answering in a few lines" src="images/f003.jpg">
+<em>Indexing and answering in a few lines</em> — <code>8:52</code></p>
+<ul>
+<li><strong>Small chunks</strong> (about 100 tokens) match precisely but lose the surrounding context.</li>
+<li><strong>Large chunks</strong> (2,000 tokens) keep context but dilute the match with unrelated text.</li>
+<li><strong>Overlap</strong> of 10% repeats the end of one chunk at the start of the next, so a sentence cut in half is still found.</li>
+</ul>
+<p><img alt="Answer quality by chunk size (illustrative)" src="images/f004.jpg">
+<em>Answer quality by chunk size (illustrative)</em> — <code>10:10</code></p>
+<p>In the speaker's test, about 500 tokens gave the best answers. Treat that as a starting point and measure on your own documents.</p>
+<blockquote>
+<p><strong>Key points</strong>
+- Chunk size trades precision against context
+- Overlap keeps sentences that were cut at a boundary
+- About 500 tokens is a starting point; measure on your own data</p>
+</blockquote>
+    </article>
+    <article class="page prose" id="ch-4" hidden>
+      <p class="eyebrow">Chapter 4 of 4</p>
+      <h1>Checking the answers</h1>
+      <p><code>12:25</code></p>
+<p>A RAG system can fail in the search or in the answer, so test them separately.</p>
+<table>
+<thead>
+<tr>
+<th>What to check</th>
+<th>How</th>
+<th>Failure looks like</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Retrieval hit rate</strong></td>
+<td>For 50 known questions, is the right passage in the top <em>k</em>?</td>
+<td>The answer is missing from the passages shown to the model</td>
+</tr>
+<tr>
+<td><strong>Faithfulness</strong></td>
+<td>Does every claim in the answer appear in the passages?</td>
+<td>A confident answer that no passage supports</td>
+</tr>
+<tr>
+<td><strong>Freshness</strong></td>
+<td>Change a document, ask again</td>
+<td>The old answer comes back</td>
+</tr>
+</tbody>
+</table>
+<p>Start with the hit rate. If the right passage isn't retrieved, no prompt can fix it.</p>
+<blockquote>
+<p><strong>Key points</strong>
+- Test the search and the answer separately
+- Start with retrieval hit rate on questions you know
+- If the right passage isn't retrieved, prompt changes won't help</p>
+</blockquote>
+    </article>
+    <article class="page prose" id="glossary" hidden><h1>Glossary</h1><ul>
+<li><strong>RAG</strong> — Retrieval-augmented generation: look up passages first, then answer from them.</li>
+<li><strong>Embedding</strong> — A vector of numbers that places a text near others with a similar meaning.</li>
+<li><strong>Vector store</strong> — A database that finds the stored vectors closest to a query vector.</li>
+<li><strong>Chunk</strong> — A piece of a document, sized for embedding and retrieval.</li>
+<li><strong>Top-k</strong> — The k closest passages the search returns for a question.</li>
+<li><strong>Faithfulness</strong> — Whether every claim in an answer is supported by the retrieved passages.</li>
+</ul></article>
+    <article class="page prose" id="review" hidden><h1>Review questions</h1><ol>
+<li>
+<p>Why does RAG not need retraining when a document changes?
+ <br>
+<details><summary>Answer</summary>The document is looked up at question time, so a change to the store changes the next answer.</details>
+</p>
+</li>
+<li>
+<p>What goes wrong with very small chunks? With very large ones?
+ <br>
+<details><summary>Answer</summary>Small chunks lose context; large chunks dilute the match with unrelated text.</details>
+</p>
+</li>
+<li>
+<p>Why is the 'answer only from the passages' instruction important?
+ <br>
+<details><summary>Answer</summary>Without it the model may fall back on memory and ignore the retrieved passages.</details>
+</p>
+</li>
+<li>
+<p>Which should you measure first, retrieval or answers, and why?
+ <br>
+<details><summary>Answer</summary>Retrieval: if the right passage isn't found, no prompt change can fix the answer.</details>
+</p>
+</li>
+</ol></article>
+    <div class="pager">
+      <a class="prev" href="#"><small>← Previous</small><span></span></a>
+      <a class="next" href="#"><small>Next →</small><span></span></a>
+    </div>
+  </main>
+</div>
+<script>
+(() => {
+  const KEY = 'notesos:' + "How Retrieval-Augmented Generation Works";
+  const pages = [...document.querySelectorAll('.page')];
+  const ids = pages.map(p => p.id);
+  const links = [...document.querySelectorAll('.side li a')];
+  const chapterIds = ids.filter(id => id.startsWith('ch-'));
+  const side = document.querySelector('.side');
+  const prev = document.querySelector('.pager .prev');
+  const next = document.querySelector('.pager .next');
+  const here = document.querySelector('.topbar span');
+  let state = {};
+  try { state = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+  state.read = state.read || [];
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+  const label = id => document.querySelector(`.side a[href="#${id}"] .label`).textContent;
+
+  function show(id) {
+    if (!ids.includes(id)) id = 'start';
+    pages.forEach(p => { p.hidden = p.id !== id; });
+    links.forEach(a => a.getAttribute('href') === '#' + id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+    const i = ids.indexOf(id);
+    for (const [el, j] of [[prev, i - 1], [next, i + 1]]) {
+      el.hidden = j < 0 || j >= ids.length;
+      if (!el.hidden) { el.href = '#' + ids[j]; el.querySelector('span').textContent = label(ids[j]); }
+    }
+    if (id.startsWith('ch-') && !state.read.includes(id)) state.read.push(id);
+    state.last = id; save();
+    const n = chapterIds.filter(c => state.read.includes(c)).length;
+    document.querySelector('.progress').textContent = `${n} of ${chapterIds.length} chapters read`;
+    document.querySelector('.bar span').style.width = (100 * n / chapterIds.length) + '%';
+    links.forEach(a => { const t = a.querySelector('.tick'); if (t) t.textContent = state.read.includes(a.getAttribute('href').slice(1)) ? '✓' : ''; });
+    here.textContent = label(id);
+    side.classList.remove('open');
+    requestAnimationFrame(() => window.scrollTo(0, 0));
+  }
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
+  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+  document.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea/i.test(e.target.tagName)) return;
+    if (e.key === 'ArrowRight' && !next.hidden) location.hash = next.getAttribute('href');
+    if (e.key === 'ArrowLeft' && !prev.hidden) location.hash = prev.getAttribute('href');
+  });
+  document.querySelector('.topbar button').addEventListener('click', () => side.classList.toggle('open'));
+  show(location.hash.slice(1) || state.last || 'start');
+})();</script>
+</body>
+</html>

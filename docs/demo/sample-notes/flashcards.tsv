@@ -1,0 +1,10 @@
+Why does RAG not need retraining when a document changes?	The document is looked up at question time, so a change to the store changes the next answer.
+What goes wrong with very small chunks? With very large ones?	Small chunks lose context; large chunks dilute the match with unrelated text.
+Why is the 'answer only from the passages' instruction important?	Without it the model may fall back on memory and ignore the retrieved passages.
+Which should you measure first, retrieval or answers, and why?	Retrieval: if the right passage isn't found, no prompt change can fix the answer.
+RAG	Retrieval-augmented generation: look up passages first, then answer from them.
+Embedding	A vector of numbers that places a text near others with a similar meaning.
+Vector store	A database that finds the stored vectors closest to a query vector.
+Chunk	A piece of a document, sized for embedding and retrieval.
+Top-k	The k closest passages the search returns for a question.
+Faithfulness	Whether every claim in an answer is supported by the retrieved passages.
