@@ -31,7 +31,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .util import log, write_json
+from .progress import task
+from .util import write_json
 
 SAMPLE = 0.5  # video seconds between thumbnails
 THUMB_W, THUMB_H = 64, 36
@@ -128,13 +129,13 @@ def _spread(heat: np.ndarray) -> np.ndarray:
     return a.ravel()
 
 
-def extract(video: Path, out_dir: Path, scenes_path: Path, change: float, backup: float) -> int:
+def extract(video: Path, out_dir: Path, scenes_path: Path, change: float, backup: float,
+            duration: float | None = None) -> int:
     """Offline version: find the moments with ffmpeg, then save full-size frames at those times
     as t<milliseconds>.jpg, like the extension's, and the timeline to scenes_path."""
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in [*out_dir.glob("f*.jpg"), *out_dir.glob("t*.jpg"), *out_dir.glob(".done*")]:
         old.unlink()
-    log("Looking for the moments the picture changes")
     det = Detector(change, backup)
     times: list[float] = []
     size = THUMB_W * THUMB_H
@@ -146,21 +147,23 @@ def extract(video: Path, out_dir: Path, scenes_path: Path, change: float, backup
     )
     assert proc.stdout
     k = 0
-    while True:
-        buf = proc.stdout.read(size)
-        if len(buf) < size:
-            break
-        thumb = np.frombuffer(buf, dtype=np.uint8)
-        t = k * SAMPLE
-        if det.feed(t, thumb):
-            det.taken(thumb)
-            times.append(t)
-        k += 1
-    if proc.wait() != 0:
-        raise RuntimeError(f"ffmpeg could not read {video.name}")
+    with task("Finding slide and screen changes", total=duration, unit="s") as bar:
+        while True:
+            buf = proc.stdout.read(size)
+            if len(buf) < size:
+                break
+            thumb = np.frombuffer(buf, dtype=np.uint8)
+            t = k * SAMPLE
+            if det.feed(t, thumb):
+                det.taken(thumb)
+                times.append(t)
+            k += 1
+            if k % 20 == 0:
+                bar.update(t)
+        if proc.wait() != 0:
+            raise RuntimeError(f"ffmpeg could not read {video.name}")
+        bar.finish(f"Found {len(times)} moments the picture changes")
     spans = det.finish()
-
-    log(f"Saving {len(times)} screenshots")
 
     def grab(t: float) -> None:
         subprocess.run(
@@ -169,8 +172,10 @@ def extract(video: Path, out_dir: Path, scenes_path: Path, change: float, backup
             check=True, capture_output=True,
         )
 
-    with ThreadPoolExecutor(4) as pool:
-        list(pool.map(grab, times))
+    with task("Saving screenshots", total=len(times)) as bar, ThreadPoolExecutor(4) as pool:
+        for _ in pool.map(grab, times):
+            bar.advance()
+        bar.finish(f"Saved {len(times)} screenshots")
     write_json(scenes_path, [{"id": f"offline-{i}", **s} for i, s in enumerate(spans)])
     (out_dir / ".done-scenes").touch()
     return len(times)

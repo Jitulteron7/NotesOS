@@ -21,6 +21,7 @@ from PIL import Image, ImageFilter, ImageStat
 from . import crop, scenes, skip
 from .config import Config
 from .ingest import Source
+from .progress import task
 from .util import log, read_json, run, write_json
 
 # A frame candidate is {"id", "path", "time", "start", "end", "on_screen", "detail", "score"}
@@ -39,7 +40,8 @@ def find_frames(src: Source, cfg: Config, job_dir: Path) -> list[dict]:
     if src.kind != "capture":
         if cfg.capture_on_change and not (raw_dir / ".done").exists():
             if not (raw_dir / ".done-scenes").exists():
-                scenes.extract(Path(src.video_path), raw_dir, scenes_path, cfg.change_threshold, cfg.backup_interval)
+                scenes.extract(Path(src.video_path), raw_dir, scenes_path, cfg.change_threshold, cfg.backup_interval,
+                               src.duration)
         elif not (raw_dir / ".done").exists():
             scenes_path.unlink(missing_ok=True)
             _extract(Path(src.video_path), cfg.frame_interval, raw_dir)
@@ -51,12 +53,12 @@ def find_frames(src: Source, cfg: Config, job_dir: Path) -> list[dict]:
         shots = sorted((int(p.stem[1:]) / 1000, p) for p in raw_dir.glob("t*.jpg") if p.stem[1:].isdigit())
         timed = _on_screen(shots, read_json(scenes_path) if scenes_path.exists() else [], cfg.frame_interval)
 
-    log(f"Analysing {len(timed)} sampled frames")
-    groups = _group(timed, cfg)
-    candidates = _collapse_builds(_select(groups, cfg, job_dir / "frames"), cfg)
-    candidates = _skip(candidates, src, cfg, job_dir)
-    write_json(cache, candidates)
-    log(f"Kept {len(candidates)} candidate visuals")
+    with task(f"Choosing screenshots from {len(timed)} frames") as t:
+        groups = _group(timed, cfg)
+        candidates = _collapse_builds(_select(groups, cfg, job_dir / "frames"), cfg)
+        candidates = _skip(candidates, src, cfg, job_dir)
+        write_json(cache, candidates)
+        t.finish(f"Screenshots: {len(timed)} frames → {len(candidates)} candidates")
     return candidates
 
 
@@ -64,13 +66,17 @@ def _extract(video: Path, interval: float, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     for old in out_dir.glob("f*.jpg"):
         old.unlink()
-    log(f"Sampling a frame every {interval:g}s")
+    with task(f"Sampling a frame every {interval:g}s"):
+        _ffmpeg_frames(video, interval, out_dir)
+    (out_dir / ".done").touch()
+
+
+def _ffmpeg_frames(video: Path, interval: float, out_dir: Path) -> None:
     run([
         "ffmpeg", "-y", "-v", "error", "-i", str(video),
         "-vf", f"fps=1/{interval},scale='min(1280,iw)':-2",
         "-q:v", "3", str(out_dir / "f%06d.jpg"),
     ])
-    (out_dir / ".done").touch()
 
 
 def _time_of(path: Path, interval: float) -> float:

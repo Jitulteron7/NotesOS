@@ -99,7 +99,7 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
     hosts = allowed_hosts or {f"127.0.0.1:{port}", f"localhost:{port}", *cfg.allowed_hosts}
     settings_path = settings_path or NOTE_SETTINGS_PATH
     jobs_dir = cfg.jobs_dir
-    output_dir = cfg.output_dir
+    output_dir = cfg.notes_root()
     output_dir.mkdir(parents=True, exist_ok=True)
 
     app = FastAPI(title="Notes OS capture server", docs_url=None, redoc_url=None, openapi_url=None)

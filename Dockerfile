@@ -27,7 +27,8 @@ USER notesos
 # The token lives in ~/.notesos, the Whisper model in ~/.cache; both are volumes in docker-compose.yml.
 RUN mkdir -p /home/notesos/.notesos /home/notesos/.cache
 
-# config.yaml, jobs/ and notes/ are read and written relative to here.
+# config.yaml, jobs/ and notes/ are read and written in here (a project folder, see notesos/config.py).
+ENV NOTESOS_DIR=/data
 WORKDIR /data
 
 EXPOSE 8765

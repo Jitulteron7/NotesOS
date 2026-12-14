@@ -1,5 +1,13 @@
 """Settings, loaded from config.yaml and overridden by CLI flags.
 
+Which config.yaml (see Config.locate):
+  - `-c <file>`: that file.
+  - a project folder: $NOTESOS_DIR, or the current folder if it has a config.yaml. Its jobs/ and
+    notes/ are inside it (how a clone of this repo and the Docker image work).
+  - otherwise the home folder, ~/.notesos/config.yaml (it needn't exist): the cache goes in
+    ~/.notesos/jobs/, and notes go next to a video file, in the current folder for a link, or in
+    ~/Documents/NotesOS/ for lessons captured in the browser.
+
 Lessons captured in the browser also take note-making overrides from
 ~/.notesos/note-settings.json (the extension's options page). Those never change
 config.yaml, and the CLI does not read them.
@@ -7,6 +15,7 @@ config.yaml, and the CLI does not read them.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from types import UnionType
@@ -27,11 +36,14 @@ class Config(BaseModel):
 
     # Where things go
     jobs_dir: Path = Path("jobs")
-    output_dir: Path = Path("notes")
+    output_dir: Path | None = Path("notes")  # None: next to the video (see notes_root)
 
     # Ingest
     max_height: int = 720  # download resolution; 720p is enough to read slides
     caption_langs: list[str] = ["en", "en-orig", "en-US", "en-GB"]
+    # Reuse this browser's YouTube sign-in (age-restricted or members-only videos, "not a bot" checks):
+    # chrome, safari, firefox, edge, brave, chromium, opera or vivaldi. Read on this machine, never stored.
+    youtube_login: Literal["chrome", "safari", "firefox", "edge", "brave", "chromium", "opera", "vivaldi"] | None = None
 
     # Transcription (used when no captions exist)
     whisper_model: str = "small"  # tiny | base | small | medium | large-v3
@@ -105,8 +117,53 @@ class Config(BaseModel):
     def load(cls, path: Path | None) -> "Config":
         cfg = cls()
         if path and path.exists():
-            cfg.update(yaml.safe_load(path.read_text()) or {})
+            cfg.update(_read_yaml(path))
         return cfg
+
+    @classmethod
+    def locate(cls, path: Path | None = None, cwd: Path | None = None) -> "Config":
+        """The settings to use when no file is named, or `path` if one is (see the module docstring)."""
+        cwd = cwd or Path.cwd()
+        if path is not None:
+            path = path.expanduser()
+            if not path.exists():
+                raise ValueError(f"settings file not found: {path}")
+            cfg = cls.load(path)
+            cfg._anchor(cwd)
+            return cfg
+        project = project_dir(cwd)
+        if project:
+            cfg = cls.load(project / "config.yaml")
+            cfg._anchor(project)
+            return cfg
+        home = home_dir()
+        data = _read_yaml(home / "config.yaml")
+        cfg = cls()
+        cfg.update(data)
+        if "jobs_dir" not in data:
+            cfg.jobs_dir = home / "jobs"
+        if "output_dir" not in data:
+            cfg.output_dir = None
+        cfg._anchor(home)
+        return cfg
+
+    def _anchor(self, base: Path) -> None:
+        """Relative folders in a settings file are relative to its folder (or the current one)."""
+        for key in ("jobs_dir", "output_dir"):
+            value = getattr(self, key)
+            if value is not None:
+                value = value.expanduser()
+                setattr(self, key, value if value.is_absolute() else base / value)
+
+    def notes_root(self, source: str | None = None) -> Path:
+        """The folder notes go in: output_dir if set; otherwise next to a local video file, the
+        current folder for a link, and the library folder for captured lessons (source None)."""
+        if self.output_dir is not None:
+            return self.output_dir
+        if source is None:
+            return library_dir()
+        path = Path(source).expanduser()
+        return path.resolve().parent if path.is_file() else Path.cwd()
 
     def update(self, data: dict) -> None:
         """Apply the settings in `data` that aren't None, all or none of them."""
@@ -117,6 +174,39 @@ class Config(BaseModel):
             raise ValueError("; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())) from None
         for key in data:
             setattr(self, key, getattr(merged, key))
+
+
+def project_dir(cwd: Path | None = None) -> Path | None:
+    """$NOTESOS_DIR, or the current folder if it has a config.yaml; None means home mode."""
+    cwd = cwd or Path.cwd()
+    project = os.environ.get("NOTESOS_DIR")
+    return Path(project).expanduser() if project else (cwd if (cwd / "config.yaml").exists() else None)
+
+
+def settings_file(path: Path | None = None, cwd: Path | None = None) -> Path:
+    """The config.yaml Config.locate reads (it needn't exist)."""
+    if path is not None:
+        return path.expanduser()
+    project = project_dir(cwd)
+    return (project or home_dir()) / "config.yaml"
+
+
+def home_dir() -> Path:
+    return Path.home() / ".notesos"
+
+
+def library_dir() -> Path:
+    """Notes for lessons captured in the browser, and course books, when output_dir isn't set."""
+    return Path.home() / "Documents" / "NotesOS"
+
+
+def _read_yaml(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    data = yaml.safe_load(path.read_text()) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"{path} should hold settings like `model: claude-opus-5-5`")
+    return data
 
 
 # ---------- Note settings the extension's options page can change ----------

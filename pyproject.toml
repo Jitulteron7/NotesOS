@@ -34,6 +34,8 @@ dependencies = [
     "uvicorn",
     "python-multipart",
     "typer>=0.29",
+    "rich",
+    "prompt_toolkit>=3.0.40",
     "jinja2",
 ]
 

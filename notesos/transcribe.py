@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .config import Config
 from .ingest import Source
+from .progress import task
 from .util import log, read_json, run, write_json
 
 # A segment is {"start": float, "end": float, "text": str}
@@ -121,7 +122,12 @@ def _from_captured_audio(audio_dir: Path, cfg: Config) -> list[dict]:
 
 
 def _model(cfg: Config):
+    import logging
+
+    import ctranslate2
     from faster_whisper import WhisperModel
+
+    ctranslate2.set_log_level(logging.ERROR)  # its tips are printed straight to the terminal, over the progress
 
     return WhisperModel(cfg.whisper_model, device="auto", compute_type="int8")
 
@@ -129,19 +135,21 @@ def _model(cfg: Config):
 def _whisper(video: Path, cfg: Config, job_dir: Path) -> list[dict]:
     audio = job_dir / "audio.wav"
     if not audio.exists():
-        log("Extracting audio")
-        run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", str(audio)])
+        with task("Extracting audio"):
+            run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", str(audio)])
 
-    log(f"Transcribing with Whisper ({cfg.whisper_model}); this takes a while for long videos")
-    model = _model(cfg)
-    # Pass decoded samples rather than a path: faster-whisper's own decoder (PyAV) breaks across versions.
-    segments, info = model.transcribe(_load_wav(audio), language=cfg.language, vad_filter=True)
-    out = []
-    for seg in segments:
-        out.append({"start": seg.start, "end": seg.end, "text": seg.text.strip()})
-        if len(out) % 50 == 0:
-            log(f"  transcribed up to {int(seg.end // 60)} min")
-    log(f"Detected language: {info.language}")
+    log(f"No captions; transcribing with Whisper ({cfg.whisper_model}), which takes a while for long videos")
+    with task(f"Loading Whisper ({cfg.whisper_model})"):
+        model = _model(cfg)
+    with task("Transcribing", unit="s") as t:
+        # Pass decoded samples rather than a path: faster-whisper's own decoder (PyAV) breaks across versions.
+        segments, info = model.transcribe(_load_wav(audio), language=cfg.language, vad_filter=True)
+        t.update(total=info.duration)
+        out = []
+        for seg in segments:
+            out.append({"start": seg.start, "end": seg.end, "text": seg.text.strip()})
+            t.update(seg.end, note=f"transcribed up to {int(seg.end // 60)} min" if len(out) % 50 == 0 else None)
+        t.finish(f"Transcribed with Whisper (language: {info.language})")
     return _merge_short(out)
 
 

@@ -8,7 +8,7 @@ YouTube URL / video file ──► notesos (CLI) ──────────�
 Lesson in Chrome ──► extension ──► notesos serve (HTTP API) ──┘
 ```
 
-Both write to `jobs/<id>/` (a cache of every step) and `notes/` (the result). The Python backend is the same whether it runs natively or in Docker. The extension always runs in Chrome.
+Both write to `jobs/<id>/` (a cache of every step) and `notes/` (the result). The Python backend is the same whether it runs natively or in Docker. The extension always runs in Chrome. The command-line app is `notesos` ([CLI reference](cli.md)): `make`, `shell`, `serve`, `finish`, `course`, `cost`, `setup`, `doctor`, and `update`.
 
 ## Repository layout
 
@@ -17,7 +17,7 @@ Both write to `jobs/<id>/` (a cache of every step) and `notes/` (the result). Th
 | `notesos/` | The Python package: CLI, pipeline, capture server |
 | `extension/` | Chrome extension (Manifest V3), plain JavaScript, no build step |
 | `tests/` | Unit tests (`pytest`, no Claude calls); `tests/extension/` browser tests; `tests/quality/` notes comparisons |
-| `docs/` | This page; `docs/design/` holds the design plans written while building each feature |
+| `docs/` | This page, the [CLI reference](cli.md), and `docs/design/` (the design plans written while building each feature) |
 | `Dockerfile`, `docker-compose.yml` | The backend image |
 
 ## The pipeline (`notesos/`)
@@ -38,7 +38,10 @@ Around it:
 
 | Module | Does |
 |---|---|
-| `cli.py` | `notesos`, `notesos serve`, `notesos course`, `notesos finish`, `notesos cost` |
+| `cli.py` | The `notesos` command. Commands and flags: [CLI reference](cli.md) |
+| `shell.py` | Interactive prompt (`notesos` with no arguments, or `notesos shell`) |
+| `setup.py` | `notesos setup` and `notesos doctor` |
+| `update.py` | `notesos update` and `notesos --version` |
 | `config.py` | Settings from `config.yaml`, overridden by flags |
 | `server.py` | FastAPI capture server for the extension |
 | `course.py` | Course books that join a course's lessons |

@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from . import usage
 from .config import Config
+from .progress import task
 from .util import log, read_json, write_json
 
 STATE = "batch.json"
@@ -26,14 +27,19 @@ BATCH_DISCOUNT = 0.5
 
 
 NO_KEY = ("Batch mode uses Anthropic's API directly (Vertex AI's Claude docs offer no batch API). "
-          "Set ANTHROPIC_API_KEY or run `ant auth login`, or run without --batch.")
+          "Run `notesos setup` to add an API key or sign in, or run without --batch.")
 
 
 def make_batch_client():
+    from .keys import anthropic_client, has_credential
+
     try:
-        return anthropic.Anthropic(max_retries=4)
+        client = anthropic_client(max_retries=4)
     except anthropic.AnthropicError as e:
         raise RuntimeError(NO_KEY) from e
+    if not has_credential(client):
+        raise RuntimeError(NO_KEY)
+    return client
 
 
 def run_batch(job_dir: Path, requests: list[tuple[str, str, list[dict], type[BaseModel]]], cfg: Config,
@@ -64,16 +70,18 @@ def run_batch(job_dir: Path, requests: list[tuple[str, str, list[dict], type[Bas
             "an hour (at most 24 h); you can stop with Ctrl-C and run the same command again later.")
 
     last = None
-    while True:
-        batch = client.messages.batches.retrieve(batch_id)
-        if batch.processing_status == "ended":
-            break
-        c = batch.request_counts
-        progress = f"{c.succeeded + c.errored + c.canceled + c.expired}/{len(schemas)} done"
-        if progress != last:
-            log(f"  batch: {progress}")
+    with task("Waiting for the batch", total=len(schemas)) as bar:
+        while True:
+            batch = client.messages.batches.retrieve(batch_id)
+            if batch.processing_status == "ended":
+                break
+            c = batch.request_counts
+            n = c.succeeded + c.errored + c.canceled + c.expired
+            progress = f"{n}/{len(schemas)} done"
+            bar.update(n, note=f"batch: {progress}" if progress != last else None)
             last = progress
-        sleep(cfg.batch_poll_seconds)
+            sleep(cfg.batch_poll_seconds)
+        bar.finish("Batch finished")
 
     out: dict[str, BaseModel] = {}
     for item in client.messages.batches.results(batch_id):

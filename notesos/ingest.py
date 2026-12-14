@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .config import Config
+from .progress import task
 from .util import log, probe_duration, read_json, write_json
 
 YOUTUBE_RE = re.compile(r"(youtube\.com|youtu\.be)/", re.I)
@@ -68,16 +69,19 @@ def load_capture(job_dir: Path) -> Source:
     return src
 
 
-def ingest(source: str, cfg: Config, job_dir: Path) -> Source:
+def ingest(source: str, cfg: Config, job_dir: Path, on_details=None) -> Source:
+    """on_details(duration in seconds) is called once the length is known, before a download."""
     cache = job_dir / "source.json"
     if cache.exists():
         return Source(**read_json(cache))
 
     job_dir.mkdir(parents=True, exist_ok=True)
     if is_url(source):
-        src = _download(source, cfg, job_dir)
+        src = _download(source, cfg, job_dir, on_details)
     else:
         src = _local(source, job_dir)
+        if on_details:
+            on_details(src.duration)
     write_json(cache, asdict(src))
     return src
 
@@ -95,10 +99,9 @@ def _local(path_str: str, job_dir: Path) -> Source:
     )
 
 
-def _download(url: str, cfg: Config, job_dir: Path) -> Source:
+def _download(url: str, cfg: Config, job_dir: Path, on_details=None) -> Source:
     import yt_dlp
 
-    log("Downloading video and captions")
     h = cfg.max_height
     opts = {
         "format": f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/b[height<={h}][ext=mp4]/bv*[height<={h}]+ba/b",
@@ -111,10 +114,28 @@ def _download(url: str, cfg: Config, job_dir: Path) -> Source:
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
-        "noprogress": False,
+        "noprogress": True,
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
+    with task("Getting the video details", unit="B") as t:
+        def hook(d: dict) -> None:
+            if d.get("status") != "downloading":
+                return
+            kind = "audio" if (d.get("info_dict") or {}).get("vcodec") == "none" else "video"
+            t.update(d.get("downloaded_bytes") or 0, total=d.get("total_bytes") or d.get("total_bytes_estimate"),
+                     label=f"Downloading {kind}")
+
+        opts["progress_hooks"] = [hook]
+        if cfg.youtube_login:
+            opts["cookiesfrombrowser"] = (cfg.youtube_login,)
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+                if on_details and info.get("duration"):
+                    on_details(float(info["duration"]))
+                info = ydl.process_ie_result(info, download=True)
+        except yt_dlp.utils.DownloadError as e:
+            raise RuntimeError(_download_problem(str(e), cfg)) from None
+        t.finish(f"Downloaded “{info.get('title') or 'video'}”")
 
     video = next((p for p in job_dir.glob("video.*") if p.suffix in (".mp4", ".mkv", ".webm")), None)
     if video is None:
@@ -140,6 +161,22 @@ def _download(url: str, cfg: Config, job_dir: Path) -> Source:
             for c in (info.get("chapters") or [])
         ],
     )
+
+
+SIGN_IN = re.compile(r"sign in|\bage\b|age.restricted|members|private video|cookies|not a bot", re.I)
+
+
+def _download_problem(error: str, cfg: Config) -> str:
+    """yt-dlp's error, plus what to do when YouTube wants a signed-in viewer."""
+    error = re.sub(r"^ERROR:\s*", "", error.strip())
+    if not SIGN_IN.search(error):
+        return f"Couldn't download the video: {error}"
+    if cfg.youtube_login:
+        return (f"YouTube still wants a signed-in viewer ({error}). Check you're signed in to YouTube in "
+                f"{cfg.youtube_login.title()}; for members-only or private videos, that account needs access.")
+    return (f"YouTube wants a signed-in viewer for this video ({error}). Reuse your browser's YouTube "
+            "sign-in: /youtube-login chrome in the notesos prompt, or --youtube-login chrome "
+            "(or safari, firefox, edge, brave). No password is typed or stored.")
 
 
 def _pick_captions(job_dir: Path, info: dict, langs: list[str]) -> Path | None:

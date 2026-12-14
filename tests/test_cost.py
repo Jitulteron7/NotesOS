@@ -269,5 +269,5 @@ def test_batch_without_anthropic_key_says_how_to_fix(cfg, tmp_path, monkeypatch)
     monkeypatch.setenv("HOME", str(tmp_path))  # no saved `ant auth login`
     cfg.batch = True
     src = _src(10)
-    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
+    with pytest.raises(RuntimeError, match="notesos setup"):
         llm.write_sections(src, make_sections(src, _segments(10), cfg), [], cfg, tmp_path / "job")

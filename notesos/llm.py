@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from pathlib import Path
 
 import anthropic
@@ -17,6 +18,7 @@ from .config import Config
 from .frames import frames_for
 from .ingest import Source
 from . import usage
+from .progress import task
 from .util import fmt_ts, log, read_json, write_json
 
 
@@ -165,7 +167,9 @@ def make_client(cfg: Config):
         return AnthropicVertex(project_id=project, region=cfg.vertex_region, credentials=credentials, max_retries=4)
     if cfg.provider != "anthropic":
         raise ValueError(f"Unknown provider: {cfg.provider} (use anthropic or vertex)")
-    return anthropic.Anthropic(max_retries=4)
+    from .keys import anthropic_client
+
+    return anthropic_client(max_retries=4)
 
 
 def _params(cfg: Config, system: str, content: list[dict], model: type[BaseModel], max_tokens: int) -> dict:
@@ -235,6 +239,44 @@ def estimate_cost(n_calls: int, cfg: Config) -> float:
     return n_calls * per_call * (0.5 if cfg.batch else 1)
 
 
+OVERVIEW_SHARE = 0.3  # the overview call costs about this much of a section call
+LOW, HIGH = 0.8, 1.3  # the range shown around an estimate
+
+
+@dataclass
+class CostPlan:
+    """What writing the notes will cost, for the CLI to show (and change) before Claude is called."""
+    sections: int  # in the lesson
+    todo: int  # to write now; the rest are reused from earlier runs
+    model: str
+    batch: bool
+    low: float
+    high: float
+    from_history: bool  # estimate from your own past calls with this model, not a list-price guess
+    limit: float  # cost_warn_usd (0 = none)
+    vertex: bool
+
+    @property
+    def over_limit(self) -> bool:
+        return bool(self.limit) and (self.low + self.high) / 2 > self.limit
+
+
+def cost_plan(n_sections: int, todo: int, cfg: Config) -> CostPlan:
+    calls = todo + (OVERVIEW_SHARE if n_sections > 1 else 0)
+    est = estimate_cost(1, cfg) * calls
+    return CostPlan(
+        sections=n_sections, todo=todo, model=cfg.model, batch=cfg.batch, low=est * LOW, high=est * HIGH,
+        from_history=usage.average_section_cost(cfg.jobs_dir, cfg.model) is not None,
+        limit=cfg.cost_warn_usd, vertex=cfg.provider == "vertex" and not cfg.batch)
+
+
+def rough_plan(duration: float, cfg: Config) -> CostPlan:
+    """Before there is a transcript: sections guessed from the length (see chunk.make_sections)."""
+    length = cfg.section_minutes * 60
+    n = 1 if duration <= length * 1.5 else max(1, round(duration / length))
+    return cost_plan(n, n, cfg)
+
+
 def write_sections(src: Source, sections: list[dict], frames: list[dict], cfg: Config,
                    job_dir: Path, confirm=None) -> list[dict]:
     """One call per section, cached per section by what the call sends (sections/<key>.json):
@@ -267,14 +309,21 @@ def write_sections(src: Source, sections: list[dict], frames: list[dict], cfg: C
 
     if todo:
         cached = len(sections) - len(todo)
-        est = estimate_cost(len(todo), cfg)
-        if cfg.cost_warn_usd and est > cfg.cost_warn_usd:
-            msg = f"Writing {len(todo)} section(s) will cost about ${est:.2f} (limit cost_warn_usd: ${cfg.cost_warn_usd:g})"
-            if confirm is None:
-                log("Warning: " + msg)
-            elif not confirm(msg):
-                raise NotesError("Stopped before calling Claude (over the cost limit). "
-                                 "Raise cost_warn_usd in config.yaml or set it to 0 to skip this check.")
+        plan = cost_plan(len(sections), len(todo), cfg)
+        if confirm is None:
+            if plan.over_limit:
+                log(f"Warning: writing {len(todo)} section(s) will cost about ${plan.low:.2f}–{plan.high:.2f} "
+                    f"(limit cost_warn_usd: ${cfg.cost_warn_usd:g})")
+        else:
+            answer = confirm(plan)
+            if isinstance(answer, dict):  # a different model or batch: the requests (and cache keys) change
+                cfg.update(answer)
+                return write_sections(src, sections, frames, cfg, job_dir, confirm)
+            if not answer:
+                raise NotesError("Stopped before calling Claude"
+                                 + (" (over the cost limit). Raise cost_warn_usd in config.yaml or set it to 0 "
+                                    "to skip this check." if plan.over_limit else ".")
+                                 + " Rerun the same command to make the notes; the work so far is saved.")
         log(f"Writing notes for {len(todo)} section(s) with {cfg.model} "
             + ("as a batch" if cfg.batch else f"({cfg.max_workers} in parallel)")
             + (f"; {cached} unchanged section(s) reused" if cached else ""))
@@ -312,15 +361,27 @@ def write_sections(src: Source, sections: list[dict], frames: list[dict], cfg: C
 
     errors = []
     if todo:
-        with ThreadPoolExecutor(max_workers=cfg.max_workers) as pool:
+        with task("Writing notes", total=len(todo)) as bar:
+            pool = ThreadPoolExecutor(max_workers=cfg.max_workers)
             futures = {pool.submit(work, j): j[0] for j in todo}
-            for fut in as_completed(futures):
-                sec = futures[fut]
-                try:
-                    results[sec["index"]] = fut.result()
-                    log(f"  section {sec['index'] + 1}/{len(sections)} done")
-                except Exception as e:  # keep going; finished sections are cached
-                    errors.append(f"section {sec['index'] + 1}: {e}")
+            try:
+                for fut in as_completed(futures):
+                    sec = futures[fut]
+                    try:
+                        results[sec["index"]] = fut.result()
+                        bar.advance(note=f"section {sec['index'] + 1}/{len(sections)} done")
+                    except Exception as e:  # keep going; finished sections are cached
+                        errors.append(f"section {sec['index'] + 1}: {e}")
+                        bar.advance()
+            except KeyboardInterrupt:
+                # Sections already sent are paid for: let them finish and be saved, start no more.
+                running = sum(1 for f in futures if f.running())
+                pool.shutdown(wait=False, cancel_futures=True)
+                if running:
+                    log(f"Stopping: saving the {running} section(s) Claude is already writing (Ctrl-C again to quit now)")
+                raise
+            pool.shutdown()
+            bar.finish(f"Wrote notes for {len(todo) - len(errors)} section(s)")
 
     if errors and all("authentication" in e.lower() for e in errors):
         raise NotesError("No valid Claude API key. Set ANTHROPIC_API_KEY and rerun; "
@@ -364,8 +425,9 @@ def write_overview(src: Source, notes: list[dict], cfg: Config, job_dir: Path) -
         cached = read_json(cache)
         if cached.get("_key") == key:
             return cached
-    log("Writing summary, takeaways, glossary and review questions")
-    data = _call(make_client(cfg), cfg, system, content, Overview, log_dir=job_dir, kind="overview").model_dump()
+    with task("Writing summary, takeaways, glossary and review questions") as t:
+        data = _call(make_client(cfg), cfg, system, content, Overview, log_dir=job_dir, kind="overview").model_dump()
+        t.finish("Wrote summary, takeaways, glossary and review questions")
     data["_key"] = key
     write_json(cache, data)
     return data
@@ -398,7 +460,8 @@ def make_chapters(notes: list[dict], cfg: Config, job_dir: Path) -> list[dict]:
         if isinstance(cached, dict) and cached.get("key") == key:
             plan = cached["plan"]
         else:
-            plan = _plan_topics(notes, cfg, job_dir)
+            with task("Grouping sections into chapters by topic"):
+                plan = _plan_topics(notes, cfg, job_dir)
             if plan:
                 write_json(cache, {"key": key, "plan": plan})
     if not plan:
@@ -412,7 +475,6 @@ def make_chapters(notes: list[dict], cfg: Config, job_dir: Path) -> list[dict]:
 
 
 def _plan_topics(notes: list[dict], cfg: Config, job_dir: Path | None = None) -> list[dict] | None:
-    log("Grouping sections into chapters by topic")
     listing = "\n\n".join(
         f"Section {i + 1} [{fmt_ts(n['start'])}]: {n['title']}\n" + "\n".join(f"- {k}" for k in n["key_points"])
         for i, n in enumerate(notes)

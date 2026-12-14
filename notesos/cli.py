@@ -1,3 +1,5 @@
+import os
+import signal
 import sys
 from pathlib import Path
 from typing import Annotated, Optional
@@ -6,6 +8,7 @@ import anthropic
 import typer
 from typer.core import TyperGroup
 
+from . import progress
 from .config import Chapters, Config, Effort, Screenshots, Style
 from .llm import NotesError
 from .pipeline import run, run_captured
@@ -15,7 +18,7 @@ class _DefaultToMake(TyperGroup):
     """`notesos <url or file>` is short for `notesos make <url or file>`."""
 
     def parse_args(self, ctx, args):
-        if args and args[0] not in self.commands and args[0] not in ctx.help_option_names:
+        if args and args[0] not in self.commands and args[0] not in (*ctx.help_option_names, "--version", "-V"):
             args = ["make", *args]
         return super().parse_args(ctx, args)
 
@@ -23,14 +26,37 @@ class _DefaultToMake(TyperGroup):
 app = typer.Typer(
     cls=_DefaultToMake,
     add_completion=False,
-    no_args_is_help=True,
+    invoke_without_command=True,
     context_settings={"help_option_names": ["-h", "--help"]},
     help="Turn a YouTube video or local video file into Markdown notes with screenshots: "
-         "`notesos <url or file>`.",
+         "`notesos <url or file>`, or just `notesos` for a prompt to paste links into.",
 )
 
-ConfigFile = Annotated[Path, typer.Option("-c", "--config", help="settings file")]
-OutputDir = Annotated[Optional[Path], typer.Option("-o", "--output-dir", help="where to write notes (default: notes/)")]
+
+def _show_version(value: bool) -> None:
+    if value:
+        from .update import version_text
+
+        print(f"notesos {version_text()}")
+        raise typer.Exit()
+
+
+@app.callback()
+def _start(
+    ctx: typer.Context,
+    version: Annotated[bool, typer.Option("--version", "-V", is_eager=True, callback=_show_version,
+                                          help="show the version and exit")] = False,
+):
+    """With nothing after `notesos`: the interactive prompt in a terminal, this help otherwise."""
+    if ctx.invoked_subcommand is None:
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            _shell(None)
+        else:
+            print(ctx.get_help())
+
+ConfigFile = Annotated[Optional[Path], typer.Option(
+    "-c", "--config", help="settings file (default: ./config.yaml if there is one, else ~/.notesos/config.yaml)")]
+OutputDir = Annotated[Optional[Path], typer.Option("-o", "--output-dir", help="where to write notes (default: next to the video file, or the current folder for a link)")]
 StyleOpt = Annotated[Optional[Style], typer.Option("-s", "--style")]
 ScreenshotsOpt = Annotated[Optional[Screenshots], typer.Option("--screenshots")]
 FormatOpt = Annotated[Optional[str], typer.Option(
@@ -45,14 +71,37 @@ NotesLanguage = Annotated[Optional[str], typer.Option(
 WhisperModel = Annotated[Optional[str], typer.Option(
     "--whisper-model", help="Whisper size when transcribing: tiny, base, small, medium, large-v3")]
 RedoNotes = Annotated[bool, typer.Option("--redo-notes", help="keep download and transcript, rewrite the notes")]
+YoutubeLogin = Annotated[Optional[str], typer.Option(
+    "--youtube-login", metavar="BROWSER",
+    help="reuse this browser's YouTube sign-in (chrome, safari, firefox, edge, brave) for age-restricted, "
+         "members-only or 'not a bot' videos")]
 Batch = Annotated[Optional[bool], typer.Option(
     "--batch", help="half price: send the sections as one batch to Anthropic's API and wait for it "
                     "(usually under an hour; needs ANTHROPIC_API_KEY or `ant auth login`)")]
 
 
+Yes = Annotated[bool, typer.Option("-y", "--yes", help="don't stop to show the cost before Claude writes the notes")]
+
+
+def _confirmer(cfg: Config, yes: bool):
+    if yes:
+        return None  # only a warning if over cost_warn_usd
+    return lambda plan: _confirm(plan, cfg)
+
+
+def _first_run(config: Path | None) -> None:
+    """Offer setup the first time NotesOS runs in a terminal."""
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        from .setup import first_run, needs_setup
+
+        if needs_setup(config):
+            first_run()
+            print()
+
+
 def _load(config: Path, **overrides) -> Config:
     try:
-        cfg = Config.load(config)
+        cfg = Config.locate(config)
         cfg.update(overrides)
     except ValueError as e:
         raise typer.BadParameter(str(e), param_hint="settings") from None
@@ -62,76 +111,122 @@ def _load(config: Path, **overrides) -> Config:
 @app.command()
 def make(
     sources: Annotated[list[str], typer.Argument(help="YouTube URL(s) or video file path(s)")],
-    config: ConfigFile = Path("config.yaml"), output_dir: OutputDir = None, style: StyleOpt = None,
+    config: ConfigFile = None, output_dir: OutputDir = None, style: StyleOpt = None,
     screenshots: ScreenshotsOpt = None, format: FormatOpt = None, chapters: ChaptersOpt = None,
     section_minutes: SectionMinutes = None, model: ModelOpt = None, effort: EffortOpt = None,
     notes_language: NotesLanguage = None, whisper_model: WhisperModel = None, redo_notes: RedoNotes = False,
-    batch: Batch = None,
+    batch: Batch = None, youtube_login: YoutubeLogin = None,
     fresh: Annotated[bool, typer.Option("--fresh", help="ignore all cached work for these videos")] = False,
+    yes: Yes = False,
 ):
     """Make notes from YouTube videos or video files (`make` can be left out)."""
+    _first_run(config)
     cfg = _load(config, output_dir=output_dir, style=style, screenshots=screenshots, format=format,
                 chapters=chapters, section_minutes=section_minutes, model=model, effort=effort,
-                notes_language=notes_language, whisper_model=whisper_model, batch=batch)
-    _run_all(sources, cfg, lambda s: run(s, cfg, fresh=fresh, redo_notes=redo_notes, confirm=_confirm))
+                notes_language=notes_language, whisper_model=whisper_model, batch=batch,
+                youtube_login=youtube_login)
+    confirm = _confirmer(cfg, yes)
+    _run_all(sources, cfg, lambda s: run(s, cfg, fresh=fresh, redo_notes=redo_notes, confirm=confirm))
 
 
 @app.command()
 def finish(
     sources: Annotated[list[str], typer.Argument(metavar="JOB...", help="captured job id (cap-...) or its folder in jobs/")],
-    config: ConfigFile = Path("config.yaml"), output_dir: OutputDir = None, style: StyleOpt = None,
+    config: ConfigFile = None, output_dir: OutputDir = None, style: StyleOpt = None,
     screenshots: ScreenshotsOpt = None, format: FormatOpt = None, chapters: ChaptersOpt = None,
     section_minutes: SectionMinutes = None, model: ModelOpt = None, effort: EffortOpt = None,
     notes_language: NotesLanguage = None, whisper_model: WhisperModel = None, redo_notes: RedoNotes = False,
-    batch: Batch = None,
+    batch: Batch = None, yes: Yes = False,
 ):
     """Make notes for lesson(s) captured while watching in the browser."""
     # Captured lessons can't be fetched again, so there is no --fresh here.
     cfg = _load(config, output_dir=output_dir, style=style, screenshots=screenshots, format=format,
                 chapters=chapters, section_minutes=section_minutes, model=model, effort=effort,
                 notes_language=notes_language, whisper_model=whisper_model, batch=batch)
-    _run_all(sources, cfg, lambda s: run_captured(s, cfg, redo_notes=redo_notes, confirm=_confirm))
+    confirm = _confirmer(cfg, yes)
+    _run_all(sources, cfg, lambda s: run_captured(s, cfg, redo_notes=redo_notes, confirm=confirm))
 
 
 def _run_all(sources: list[str], cfg: Config, make_notes) -> None:
+    with progress.live():
+        _run_each(sources, cfg, make_notes)
+
+
+def _run_each(sources: list[str], cfg: Config, make_notes) -> None:
     failed = 0
-    for source in sources:
+    for i, source in enumerate(sources, 1):
+        if len(sources) > 1:
+            progress.log(f"Video {i} of {len(sources)}: {source}")
         try:
             make_notes(source)
         except anthropic.AuthenticationError:
-            print("✗ Claude API key missing or invalid. Set ANTHROPIC_API_KEY and rerun; "
-                  "finished steps are cached.", file=sys.stderr)
+            print("✗ Claude didn't accept the API key or sign-in. Run `notesos setup` (or `notesos doctor`), "
+                  "then rerun; finished steps are saved.", file=sys.stderr)
             raise typer.Exit(2)
         except (NotesError, RuntimeError, FileNotFoundError) as e:
             print(f"✗ {source}: {e}", file=sys.stderr)
             failed += 1
         except KeyboardInterrupt:
-            print("\nStopped. Rerun the same command to resume"
+            print("\nStopped. Rerun the same command to resume; finished steps are saved"
                   + (" (a batch keeps running at Anthropic and is picked up again)." if cfg.batch else "."),
                   file=sys.stderr)
+            # Python waits for Claude calls already under way so their notes are saved;
+            # a second Ctrl-C quits at once.
+            signal.signal(signal.SIGINT, lambda *_: os._exit(130))
             raise typer.Exit(130)
     if failed:
         raise typer.Exit(1)
 
 
-def _confirm(message: str) -> bool:
-    """Ask before an expensive run; without a terminal to ask, warn and go on."""
+def _confirm(plan, cfg: Config) -> bool | dict:
+    """Before Claude writes the notes: the cost screen in a terminal; otherwise warn and go on."""
+    from .ask import cost_screen, describe
+
     if not sys.stdin.isatty():
-        print(f"Warning: {message}", file=sys.stderr)
+        if plan.over_limit:
+            print("Warning: " + " ".join(describe(plan)), file=sys.stderr)
         return True
-    answer = input(f"{message}. Continue? [y/N] ").strip().lower()
-    return answer in ("y", "yes")
+    with progress.paused():
+        return cost_screen(plan, cfg)
+
+
+@app.command()
+def shell(config: ConfigFile = None):
+    """The interactive prompt: paste links or drop video files; /help for commands."""
+    _shell(config)
+
+
+def _shell(config: Path | None) -> None:
+    from . import shell as sh
+
+    _first_run(config)
+    cfg = _load(config)
+
+    def make_notes(source: str, cfg: Config, redo_notes: bool = False) -> Path:
+        with progress.live():
+            try:
+                return run(source, cfg, redo_notes=redo_notes, confirm=_confirmer(cfg, False))
+            except anthropic.AuthenticationError:
+                raise NotesError("Claude didn't accept the API key or sign-in: /setup to fix it, /doctor to "
+                                 "check. Finished steps are saved.") from None
+
+    sh.main(cfg, make_notes, config)
 
 
 @app.command()
 def cost(
     target: Annotated[Optional[str], typer.Argument(
         help="job id (or its folder), or part of a course name; default: all jobs")] = None,
-    config: ConfigFile = Path("config.yaml"),
+    config: ConfigFile = None,
 ):
     """What Claude calls have cost so far: per job, or totals for a course or everything."""
     cfg = _load(config)
+    if not print_costs(cfg, target):
+        raise typer.Exit(1 if target else 0)
 
+
+def print_costs(cfg: Config, target: str | None = None) -> bool:
+    """Print the cost table; False if there is nothing to show."""
     from . import usage
     from .util import read_json, slugify
 
@@ -156,7 +251,7 @@ def cost(
             dirs = [d for d in dirs if want and want in course_of(d)]
     if not dirs:
         print("No Claude usage recorded yet" + (f" for “{target}”" if target else "") + ".")
-        raise typer.Exit(1 if target else 0)
+        return False
     rows_all = []
     for d in dirs:
         rows = usage.read(d)
@@ -169,13 +264,14 @@ def cost(
     if len(dirs) > 1:
         print(f"{'Total':<20} {usage.summary(rows_all).removeprefix('Claude: ')}")
     print("(List prices; Vertex AI bills separately and may differ.)")
+    return True
 
 
 @app.command()
 def course(
     name: Annotated[Optional[str], typer.Argument(help="course name, or part of it")] = None,
-    config: ConfigFile = Path("config.yaml"),
-    output_dir: Annotated[Optional[Path], typer.Option("-o", "--output-dir", help="where the notes are (default: notes/)")] = None,
+    config: ConfigFile = None,
+    output_dir: Annotated[Optional[Path], typer.Option("-o", "--output-dir", help="where the notes are (default: ~/Documents/NotesOS)")] = None,
 ):
     """Collect a course's finished lessons (captured in the browser) into one book. Without a name, lists the courses."""
     cfg = _load(config, output_dir=output_dir)
@@ -195,9 +291,10 @@ def course(
               file=sys.stderr)
         raise typer.Exit(1)
     try:
-        build_course(match, courses[match], cfg)
+        with progress.live():
+            build_course(match, courses[match], cfg)
     except anthropic.AuthenticationError:
-        print("✗ Claude API key missing or invalid.", file=sys.stderr)
+        print("✗ Claude didn't accept the API key or sign-in. Run `notesos setup`.", file=sys.stderr)
         raise typer.Exit(2)
     except NotesError as e:
         print(f"✗ {e}", file=sys.stderr)
@@ -206,7 +303,7 @@ def course(
 
 @app.command()
 def serve(
-    config: ConfigFile = Path("config.yaml"),
+    config: ConfigFile = None,
     port: Annotated[Optional[int], typer.Option("-p", "--port", help="port to listen on (default: 8765)")] = None,
     host: Annotated[Optional[str], typer.Option(
         "--host", help="address to listen on (default: 127.0.0.1; 0.0.0.0 in a container)")] = None,
@@ -220,6 +317,47 @@ def serve(
         run_server(cfg, port, host)
     except KeyboardInterrupt:
         pass
+
+
+@app.command()
+def setup():
+    """Choose how to reach Claude, the model and where notes go (offered the first time too)."""
+    from .setup import Setup
+
+    if not sys.stdin.isatty():
+        print("✗ Setup asks questions, so run it in a terminal.", file=sys.stderr)
+        raise typer.Exit(2)
+    try:
+        saved = Setup().run()
+    except ValueError as e:
+        print(f"✗ {e}", file=sys.stderr)
+        raise typer.Exit(1)
+    if saved is None:
+        raise typer.Exit(1)
+
+
+@app.command()
+def doctor(
+    config: ConfigFile = None,
+    call: Annotated[bool, typer.Option(
+        "--call", help="also send Claude a tiny test message (well under $0.01; shows the account has credits)")] = False,
+):
+    """Check that everything NotesOS needs is in place, and say how to fix what isn't."""
+    from .config import settings_file
+    from .setup import doctor as check_all
+
+    cfg = _load(config)
+    if not check_all(cfg, settings_file(config), call=call):
+        raise typer.Exit(1)
+
+
+@app.command()
+def update():
+    """Update NotesOS, and yt-dlp with it (YouTube changes often)."""
+    from .update import update as run_update
+
+    if not run_update():
+        raise typer.Exit(1)
 
 
 def main(argv: list[str] | None = None):

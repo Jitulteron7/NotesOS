@@ -21,6 +21,7 @@ from pathlib import Path
 
 from .config import Config
 from .html import write_book
+from .progress import task
 from .util import fmt_ts, log, read_json, slugify, write_json
 
 
@@ -78,7 +79,7 @@ def match_course(courses: dict[str, list[Lesson]], name: str) -> str | None:
 def build_course(course: str, lessons: list[Lesson], cfg: Config, refresh: bool | None = True) -> Path:
     """refresh: True = a new course overview if the lessons changed; None = only when the course
     has grown a lot since the last one (after each lesson, from the server); False = never."""
-    out_dir = cfg.output_dir / slugify(course)
+    out_dir = cfg.notes_root() / slugify(course)
     out_dir.mkdir(parents=True, exist_ok=True)
     log(f"Course book: “{course}” ({len(lessons)} lesson{'s' if len(lessons) != 1 else ''})")
     overview, covered = _course_overview(course, lessons, cfg, out_dir, refresh)
@@ -193,7 +194,6 @@ def _course_overview(course: str, lessons: list[Lesson], cfg: Config, out_dir: P
 
     from .llm import Overview, _call, make_client
 
-    log("Writing the course overview, glossary and review questions")
     lang = f"Write in {cfg.notes_language}." if cfg.notes_language else "Write in the same language as the lessons."
     content = [{"type": "text", "text":
         f"Course: {course}\n{len(lessons)} lessons, in the order they were studied.\n\n"
@@ -204,7 +204,8 @@ def _course_overview(course: str, lessons: list[Lesson], cfg: Config, out_dir: P
         f"from different lessons. {lang}\n\n<lessons>\n{body}\n</lessons>"}]
     system = ("You write the overview for a book of study notes made from a course's video lessons. "
               "Base everything on the lesson summaries provided; do not add outside facts.")
-    data = _call(make_client(cfg), cfg, system, content, Overview,
-                 log_dir=cfg.jobs_dir / "_courses" / slugify(course), kind="course").model_dump()
+    with task("Writing the course overview, glossary and review questions"):
+        data = _call(make_client(cfg), cfg, system, content, Overview,
+                     log_dir=cfg.jobs_dir / "_courses" / slugify(course), kind="course").model_dump()
     write_json(cache, {"key": key, "overview": data, "lessons": len(lessons)})
     return data, len(lessons)
