@@ -48,4 +48,6 @@ def probe_duration(video: Path) -> float:
 
 
 def log(msg: str) -> None:
-    print(f"• {msg}", flush=True)
+    from .progress import log as report
+
+    report(msg)

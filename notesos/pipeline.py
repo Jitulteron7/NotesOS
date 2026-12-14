@@ -32,10 +32,10 @@ def run(source: str, cfg: Config, fresh: bool = False, redo_notes: bool = False,
 
     from .transcribe import transcribe  # imported lazily: faster-whisper is slow to import
 
-    src = ingest(source, cfg, job_dir)
+    src = ingest(source, cfg, job_dir, on_details=lambda duration: _rough_cost(duration, cfg))
     log(f"“{src.title}” ({fmt_ts(src.duration)})")
     segments = transcribe(src, cfg, job_dir)
-    return _make_notes(src, segments, cfg, job_dir, confirm)
+    return _make_notes(src, segments, cfg, job_dir, confirm, cfg.notes_root(source))
 
 
 def run_captured(job: str | Path, cfg: Config, redo_notes: bool = False, confirm=None) -> Path:
@@ -68,10 +68,11 @@ def run_captured(job: str | Path, cfg: Config, redo_notes: bool = False, confirm
         src.duration = max(segments[-1]["end"], last_frame)
     log(f"“{src.title}”{f' · {src.course}' if src.course else ''} ({fmt_ts(src.duration)}, "
         f"{stamp['frames']} screenshots)")
-    return _make_notes(src, segments, cfg, job_dir, confirm)
+    return _make_notes(src, segments, cfg, job_dir, confirm, cfg.notes_root())
 
 
-def _make_notes(src: Source, segments: list[dict], cfg: Config, job_dir: Path, confirm=None) -> Path:
+def _make_notes(src: Source, segments: list[dict], cfg: Config, job_dir: Path, confirm=None,
+                out_root: Path | None = None) -> Path:
     started = time.time()
     frames = find_frames(src, cfg, job_dir)
     if cfg.smart_ranking and frames:
@@ -81,11 +82,20 @@ def _make_notes(src: Source, segments: list[dict], cfg: Config, job_dir: Path, c
     notes = write_sections(src, sections, frames, cfg, job_dir, confirm)
     overview = write_overview(src, notes, cfg, job_dir)
     chapters = make_chapters(notes, cfg, job_dir)
-    path = render(src, chapters, overview, cfg.output_dir, cfg.format)
+    path = render(src, chapters, overview, out_root or cfg.notes_root(), cfg.format)
+    write_json(job_dir / "notes.json", {"notes_path": str(path), "time": time.time()})  # for /history
     n_img = sum(len(n["frames"]) for n in notes)
     log(f"Done: {path} ({len(chapters)} chapters, {n_img} screenshots; formats: {', '.join(cfg.format)})")
     log(usage.summary(usage.read(job_dir, since=started)))
     return path
+
+
+def _rough_cost(duration: float, cfg: Config) -> None:
+    from .llm import rough_plan
+
+    p = rough_plan(duration, cfg)
+    log(f"{fmt_ts(duration)} of video: notes will cost roughly ${p.low:.2f}–${p.high:.2f} with {cfg.model}"
+        + (" as a batch" if cfg.batch else "") + " (exact figure once the transcript is ready)")
 
 
 def _capture_stamp(job_dir: Path, cfg: Config) -> dict:

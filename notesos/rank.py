@@ -18,7 +18,8 @@ from pathlib import Path
 
 from . import ocr
 from .config import Config
-from .util import log, write_json
+from .progress import task
+from .util import write_json
 
 TEXT_WORDS = 40  # this many readable words count fully
 CUE_BONUS = 0.3
@@ -35,10 +36,11 @@ def rescore(frames: list[dict], segments: list[dict], cfg: Config, job_dir: Path
     """Candidates with `score` replaced by the smart score (and `words`, `cue` added)."""
     missing = [f for f in frames if "words" not in f]
     if missing:
-        log(f"Reading the text in {len(missing)} screenshots")
-        with ThreadPoolExecutor(4) as pool:
+        with task(f"Reading the text in {len(missing)} screenshots", total=len(missing)) as bar, \
+                ThreadPoolExecutor(4) as pool:
             for f, n in zip(missing, pool.map(lambda f: ocr.words(f["path"]), missing)):
                 f["words"] = n
+                bar.advance()
         write_json(job_dir / "frames.json", frames)  # keep the counts for next time
     out = []
     for f in frames:
