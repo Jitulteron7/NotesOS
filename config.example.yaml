@@ -1,7 +1,9 @@
-# Copy to config.yaml and change what you need. CLI flags override these.
+# Copy to config.yaml (in a project folder) or ~/.notesos/config.yaml and change what you need.
+# CLI flags override these (docs/cli.md). Relative folders are relative to this file's folder.
 
-output_dir: notes
-jobs_dir: jobs            # cache of downloads, transcripts, frames, partial notes
+# output_dir: notes       # unset: notes/ in a project folder; from ~/.notesos, next to the video
+# jobs_dir: jobs          # cache of downloads, transcripts, frames, partial notes
+# youtube_login: chrome   # reuse this browser's YouTube sign-in (age-restricted, members-only videos)
 
 # Notes
 style: study              # study | summary | cheatsheet
@@ -23,14 +25,14 @@ capture_host: 127.0.0.1   # 0.0.0.0 in Docker or on a server; every request stil
 allowed_hosts: []         # names a deployed server answers to besides 127.0.0.1/localhost, e.g. [notes.example.com]
 
 # Claude
-provider: anthropic       # anthropic (uses ANTHROPIC_API_KEY) | vertex (Google Cloud Vertex AI)
+provider: anthropic       # anthropic (the key `notesos setup` saved, ANTHROPIC_API_KEY, or `ant auth login`) | vertex (Google Cloud Vertex AI)
 # vertex_project: my-gcp-project          # defaults to the service account's project
 # vertex_region: global
 # vertex_credentials: /path/to/service-account.json   # omit to use `gcloud auth application-default login`
 model: claude-sonnet-5-5
 effort: medium            # low | medium | high | xhigh | max
 max_workers: 4            # sections written in parallel
-batch: false              # true = half price via Anthropic's Batches API (needs ANTHROPIC_API_KEY); same as --batch
+batch: false              # true = half price via Anthropic's Batches API (needs an Anthropic key or sign-in); same as --batch
 cost_warn_usd: 5          # ask before a job estimated above this ($); 0 = never ask
 # prices: {claude-sonnet-5-5: [2, 10]}   # $ per million tokens (input, output) if yours differ
 

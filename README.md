@@ -19,6 +19,7 @@
 <p align="center">
   <a href="#features">Features</a> ·
   <a href="#quick-start">Quick start</a> ·
+  <a href="docs/cli.md">CLI</a> ·
   <a href="#workflow">Workflow</a> ·
   <a href="#browser-extension">Browser extension</a> ·
   <a href="#what-it-costs">Cost</a> ·
@@ -55,14 +56,43 @@ Want to see a whole result before installing anything? The [sample notes](docs/d
 
 ## Quick start
 
+On macOS or Linux:
+
+```bash
+curl -LsSf https://raw.githubusercontent.com/Jitulteron7/NotesOS/main/install.sh | sh
+```
+
+Then, in any folder:
+
+```bash
+notesos "https://www.youtube.com/watch?v=VIDEO_ID"
+notesos                                        # or a prompt to paste links and drop video files into
+```
+
+The installer ([install.sh](install.sh)) does four things:
+- **uv:** installs [uv](https://docs.astral.sh/uv/) if it's missing. uv fetches Python and NotesOS's packages into a folder of their own, so nothing else on your machine changes.
+- **The command:** installs `notesos` in `~/.local/bin`, and adds that folder to your PATH if it isn't there yet. uv does this by editing your shell profile, so open a new terminal window afterwards.
+- **ffmpeg:** installs it with Homebrew if it's missing. On Linux it tells you the command to run instead.
+- **Setup:** starts [`notesos setup`](#setup).
+
+| | |
+|---|---|
+| Update NotesOS (and yt-dlp, which YouTube changes keep breaking) | `notesos update` |
+| Which version | `notesos --version` |
+| Uninstall | `uv tool uninstall notesos` (settings and cache stay in `~/.notesos`) |
+| Install without the script | `uv tool install --python 3.12 git+https://github.com/Jitulteron7/NotesOS` |
+
+Notes go next to the video file, or in the current folder for a link (see [Where files go](#where-files-go)).
+
+To work on NotesOS itself, clone it instead:
+
 ```bash
 git clone https://github.com/Jitulteron7/NotesOS.git && cd NotesOS
 python3 -m venv .venv && .venv/bin/pip install -e .
-export ANTHROPIC_API_KEY=sk-ant-...           # https://platform.claude.com
-.venv/bin/notesos "https://www.youtube.com/watch?v=VIDEO_ID"
+.venv/bin/notesos setup
 ```
 
-The notes land in `notes/<video-title>/`. You need `ffmpeg` on your PATH; the next section covers that and the other ways to install it.
+Inside the clone, notes land in `notes/<video-title>/`. Here `notesos update` runs `git pull`, then reinstalls; it won't pull while you have changes that aren't committed.
 
 ## Workflow
 
@@ -81,17 +111,25 @@ Every step saves its result, so a run that stops picks up where it left off. [Ho
 
 ## Setup
 
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -e .
-export ANTHROPIC_API_KEY=sk-ant-...      # https://platform.claude.com
+`notesos setup` runs at the end of the install, and is also offered the first time you run `notesos` in a terminal. It asks four things and saves them in `~/.notesos/config.yaml`:
+
+1. **How to reach Claude.** Paste an Anthropic API key (create one at https://platform.claude.com/settings/keys; it's kept in your Mac's Keychain, never shown), sign in in the browser with `ant auth login` (no key to copy; setup offers to install `ant` with Homebrew), or use Google Vertex AI (project, region, and a service-account file or your `gcloud` login). An `ANTHROPIC_API_KEY` already in your environment is found and can be kept; it wins over the saved key while it's set. If you also use Claude Code and pick the browser sign-in: when Claude Code warns that its own login is ending, run `/login` there first, or it may switch to this sign-in and bill your Console organization.
+2. **Which model**, with what an hour of video costs on each. Opus is the default.
+3. **Where notes go**: next to each video, one folder (`~/Documents/NotesOS`), or a folder you choose.
+4. **ffmpeg** (needed) and **tesseract** (optional; better screenshot picks), offering `brew install` for missing ones.
+
+It checks the sign-in and that the model is available to your account for free (it lists models). Vertex AI has no free check, so setup asks before sending one tiny test message (well under $0.01). Nothing is saved until the end; Ctrl-C leaves everything as it was. Run it again any time to change answers; other settings in the file are kept.
+
+`notesos doctor` checks everything without changing anything and says how to fix what's missing; `--call` also sends a tiny test message, which shows the account has credits. In the prompt, `/setup` and `/doctor` do the same.
+
+```
+✓ ffmpeg        /opt/homebrew/bin/ffmpeg
+✓ yt-dlp        2026.11.23
+✗ Claude        no API key or sign-in found
+                → notesos setup
 ```
 
-Needs `ffmpeg` on your PATH (`brew install ffmpeg`).
-
-Optional: `tesseract` (`brew install tesseract`) improves which screenshots are picked.
-
-To use Claude through Google Cloud Vertex AI instead of an API key, set `provider: vertex` and `vertex_credentials: /path/to/service-account.json` in `config.yaml` (see `config.example.yaml`).
+A `config.yaml` in the folder you run `notesos` from (like this repo's) is used instead of `~/.notesos/config.yaml`; see `config.example.yaml` for every setting.
 
 ### With Docker
 
@@ -117,14 +155,55 @@ To deploy the server elsewhere, run the same image with `--host 0.0.0.0`, a volu
 .venv/bin/notesos url1 url2 file.mp4            # several at once
 ```
 
-Output goes to `notes/<video-title>/`:
+Or run `notesos` on its own for a prompt: paste YouTube links or drag video files from Finder into the terminal and press Enter. Each one shows its progress and its cost before Claude starts, and the prompt comes back when the notes are done (Ctrl-C stops the current video and returns to the prompt).
+
+Every command (`make`, `shell`, `serve`, `finish`, `course`, `cost`, `setup`, `doctor`, `update`) and every flag is in the [CLI reference](docs/cli.md). `notesos --help` and `notesos <command> --help` print the same list from the installed command.
+
+```
+╭───────────────────────────────────────────────────────────────────╮
+│ NotesOS · claude-sonnet-5-5 · study notes                         │
+│ Paste a YouTube link or drop a video file here, then press Enter. │
+│ /help for commands · Ctrl-D to quit                               │
+╰───────────────────────────────────────────────────────────────────╯
+› ~/Downloads/week\ 1\ intro.mp4
+```
+
+| Command | What it does |
+|---|---|
+| `/model [name]` | which Claude model writes the notes, with each one's price for an hour of video |
+| `/style`, `/language` | kind of notes (study, summary, cheatsheet); language to write them in (`auto`: the video's) |
+| `/batch` | half-price batch mode on or off (needs an Anthropic API key) |
+| `/youtube-login chrome` | reuse a browser's YouTube sign-in (also `--youtube-login` on the command line) |
+| `/settings`, `/cost` | what's in use and where notes go; what Claude has cost so far |
+| `/history`, `/open [n]`, `/redo n` | recent videos; open their notes; write them again |
+| `/setup`, `/doctor` | change how Claude is reached, the model and the notes folder (saved); check everything |
+| `/clear`, `/exit` | clear the screen; quit (or Ctrl-D) |
+
+Commands also work without the slash (`help`, `clear`, `exit`). Settings changed at the prompt last for the session. Tab completes file paths and commands, and ↑ brings back earlier lines.
+
+#### Videos that need a YouTube sign-in
+
+Public and unlisted videos download without signing in. Age-restricted and members-only videos, or a "Sign in to confirm you're not a bot" check, need a signed-in viewer: `/youtube-login chrome` (or `--youtube-login chrome`, or `youtube_login: chrome` in the settings) reuses the YouTube sign-in already in that browser on this machine. No password is typed or stored; your Mac may ask to allow access to the browser's saved data.
+
+Each video gets a folder named after it (see [Where files go](#where-files-go)):
 
 - `notes.html` (format `book`): a reader with one chapter per screen, a contents sidebar, Previous/Next (or ← →), and read chapters ticked off.
 - `notes.md`: everything in one file: TL;DR, key takeaways, contents, chapters with screenshots, glossary, review questions. Timestamps link to that moment on YouTube.
 - `images/`: the screenshots used in the notes.
 - `flashcards.tsv`: review questions and glossary terms; import into Anki with File → Import.
 
-Copy `config.example.yaml` to `config.yaml` to change defaults. Useful flags:
+### Where files go
+
+It depends on where you run `notesos`:
+
+| Run from | Settings | Cache (downloads, transcripts) | Notes |
+|---|---|---|---|
+| A folder with a `config.yaml` (like this repo) | that `config.yaml` | `jobs/` in that folder | `notes/` in that folder |
+| Anywhere else | `~/.notesos/config.yaml` (optional) | `~/.notesos/jobs/` | next to the video file; for a YouTube link, the folder you're in; for lessons captured in the browser, `~/Documents/NotesOS/` |
+
+`-o <folder>` (or `output_dir:` in the settings) always puts the notes there, and `-c <file>` uses another settings file. `NOTESOS_DIR=<folder>` makes a folder act like one with a `config.yaml` (the Docker image uses this for `/data`).
+
+Copy `config.example.yaml` to `config.yaml` (or `~/.notesos/config.yaml`) to change defaults. Useful flags:
 
 | Flag | What it does |
 |---|---|
@@ -201,7 +280,7 @@ Captured lessons are saved in `jobs/cap-<id>/`. Their notes go to `notes/<course
 5. **Notes**: each section's transcript and candidate frames go to Claude in parallel; Claude writes the notes and chooses which frames to include and where.
 6. **Overview**: one more call writes the TL;DR, takeaways, glossary and review questions. A one-section video gets these in the same call as its notes.
 
-Every step saves its result in `jobs/<video-id>/`. If a run stops, run the same command again and it continues where it left off. Each section's notes are saved under a fingerprint of what was sent to Claude, so when you capture more of a lesson only the sections that changed are written again.
+Every step saves its result in `jobs/<video-id>/`. If a run stops, run the same command again and it continues where it left off. In a terminal each step shows a progress bar (download, transcription, screenshots, sections written) and is ticked off with how long it took; piped output and `notesos serve` print plain lines. Ctrl-C stops after the sections Claude is already writing are saved (they are paid for); press it again to quit at once. Each section's notes are saved under a fingerprint of what was sent to Claude, so when you capture more of a lesson only the sections that changed are written again.
 
 ## What it costs
 
@@ -213,9 +292,17 @@ Every Claude call is logged with its tokens and price in `jobs/<id>/usage.jsonl`
 .venv/bin/notesos cost "machine learning"   # one course (its lessons and course book)
 ```
 
-Prices are Anthropic's list prices; Vertex AI bills separately and may differ. Set `prices:` in config.yaml for other rates. Before a job that would cost more than `cost_warn_usd` (default $5), the CLI asks first; the server logs a warning.
+Prices are Anthropic's list prices; Vertex AI bills separately and may differ. Set `prices:` in config.yaml for other rates. In a terminal, the CLI shows what the notes will cost before Claude writes them (a rough figure from the video's length before a download, then the exact number of sections once the transcript is ready) and waits:
 
-**Half price for videos you don't need right away:** `notesos <url or file> --batch` sends all sections as one batch to Anthropic's Message Batches API at 50% of the normal price. Most batches finish within an hour (at most 24 hours). You can stop with Ctrl-C and run the same command later: it picks the same batch up again. Vertex AI's Claude docs offer no batch API, so this needs an Anthropic API key (`ANTHROPIC_API_KEY`, or `ant auth login`), billed by Anthropic rather than Google Cloud. Normal runs keep using `provider`. Lessons from the extension never use batch.
+```
+  10 sections to write · 3 already done
+  About $0.90–$1.40 with claude-sonnet-5-5 (from your past runs; list prices)
+  Enter start · b batch, half price (usually done within an hour) · m model · n cancel ›
+```
+
+`m` lists the models with this video's price on each; `b` appears when an Anthropic API key (or `ant auth login`) is available. Above `cost_warn_usd` (default $5) Enter alone doesn't start: type `y`. `-y` skips the question (scripts; it still warns above the limit), and so does piped input. The server never asks; it logs a warning above the limit.
+
+**Half price for videos you don't need right away:** `notesos <url or file> --batch` sends all sections as one batch to Anthropic's Message Batches API at 50% of the normal price. Most batches finish within an hour (at most 24 hours). You can stop with Ctrl-C and run the same command later: it picks the same batch up again. Vertex AI's Claude docs offer no batch API, so this needs an Anthropic API key or `ant auth login` (`notesos setup`), billed by Anthropic rather than Google Cloud. Normal runs keep using `provider`. Lessons from the extension never use batch.
 
 The course book is rebuilt after every finished lesson without calling Claude. A new course summary is written only when the course has grown a lot (5 more lessons, or 50% more), or when you click **Refresh course summary** in the popup or run `notesos course`.
 
@@ -237,6 +324,7 @@ The browser tests for the extension are in [tests/extension/](tests/extension/RE
 ├── extension/          # The Chrome extension (Manifest V3): popup, options page, content script
 ├── tests/              # Unit tests, extension browser tests (tests/extension), quality checks
 ├── docs/
+│   ├── cli.md          # Every notesos command, flag, and the interactive prompt
 │   ├── architecture.md # Each module and what it does
 │   ├── design/         # Plans behind the bigger features
 │   ├── demo/           # Builds the sample notes (build_sample.py) and holds the result
@@ -251,6 +339,7 @@ The browser tests for the extension are in [tests/extension/](tests/extension/RE
 
 | | |
 |---|---|
+| [CLI](docs/cli.md) | Every `notesos` command, flag, and the interactive prompt |
 | [Architecture](docs/architecture.md) | How the CLI, pipeline, server and extension fit together |
 | [Design plans](docs/design/) | Live capture, screenshot quality, cost tracking and note settings |
 | [Sample notes](docs/demo/sample-notes/notes.md) | What a finished result looks like |

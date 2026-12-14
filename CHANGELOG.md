@@ -8,6 +8,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - The project is now called **Notes OS** (it was vnotes). The Python package and command are `notesos`, state lives in `~/.notesos/` (copy the token from `~/.notesos/token` into the extension's options after upgrading), the extension header is `X-Notesos-Token`, and the Docker image and service are `notesos`.
 
 ### Added
+- Command reference for the `notesos` CLI in `docs/cli.md` (every command, flag, and the interactive prompt).
+- One-line install for macOS and Linux (`install.sh`, using uv), `notesos update` (also updates yt-dlp) and `notesos --version`.
+- `notesos setup`, offered on first run: how to reach Claude (an API key kept in the Mac Keychain, `ant auth login`, or Vertex AI), the model with its price per hour of video, where notes go, and ffmpeg/tesseract. `notesos doctor` checks all of it and says how to fix what's missing.
+- `notesos` on its own opens a prompt: paste YouTube links or drop video files, with slash commands (`/model`, `/style`, `/history`, `/open`, `/setup`, `/doctor` and more).
+- Live progress bars, and a cost screen before Claude starts (`-y` skips it). Ctrl-C stops after the sections already being written.
+- `--youtube-login BROWSER` (and `youtube_login`) to reuse a browser's YouTube sign-in for age-restricted or members-only videos.
+- Works from any folder: settings in `~/.notesos/config.yaml`, notes next to the video file (or in the current folder for a link).
 - A new README with a banner, badges, screenshots of the reader and the extension, a workflow diagram, a features list, a repository overview and contribution areas.
 - Sample notes in `docs/demo/sample-notes/`, made from an invented lecture by `docs/demo/build_sample.py` (no video, API key or course material needed).
 - Note settings in the extension's options page (style, format, language, model and the rest). Saved in `~/.notesos/note-settings.json` and used for lessons captured in the browser. The popup can remake a lesson with the current settings.
