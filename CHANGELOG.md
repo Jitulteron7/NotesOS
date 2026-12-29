@@ -7,6 +7,9 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Changed
 - The project is now called **Notes OS** (it was vnotes). The Python package and command are `notesos`, state lives in `~/.notesos/` (copy the token from `~/.notesos/token` into the extension's options after upgrading), the extension header is `X-Notesos-Token`, and the Docker image and service are `notesos`.
 
+### Fixed
+- A caption file YouTube refuses (seen on videos with dubbed audio) no longer stops the whole video: the next captions are tried, then the audio is transcribed. Auto-generated captions in the language actually spoken are now preferred over YouTube's translations.
+
 ### Added
 - Command reference for the `notesos` CLI in `docs/cli.md` (every command, flag, and the interactive prompt).
 - One-line install for macOS and Linux (`install.sh`, using uv), `notesos update` (also updates yt-dlp) and `notesos --version`.
