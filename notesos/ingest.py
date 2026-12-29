@@ -107,10 +107,6 @@ def _download(url: str, cfg: Config, job_dir: Path, on_details=None) -> Source:
         "format": f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/b[height<={h}][ext=mp4]/bv*[height<={h}]+ba/b",
         "merge_output_format": "mp4",
         "outtmpl": str(job_dir / "video.%(ext)s"),
-        "writesubtitles": True,
-        "writeautomaticsub": True,
-        "subtitleslangs": cfg.caption_langs,
-        "subtitlesformat": "json3",
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
@@ -118,7 +114,7 @@ def _download(url: str, cfg: Config, job_dir: Path, on_details=None) -> Source:
     }
     with task("Getting the video details", unit="B") as t:
         def hook(d: dict) -> None:
-            if d.get("status") != "downloading":
+            if d.get("status") != "downloading" or (d.get("info_dict") or {}).get("ext") == "json3":
                 return
             kind = "audio" if (d.get("info_dict") or {}).get("vcodec") == "none" else "video"
             t.update(d.get("downloaded_bytes") or 0, total=d.get("total_bytes") or d.get("total_bytes_estimate"),
@@ -132,6 +128,7 @@ def _download(url: str, cfg: Config, job_dir: Path, on_details=None) -> Source:
                 info = ydl.extract_info(url, download=False)
                 if on_details and info.get("duration"):
                     on_details(float(info["duration"]))
+                captions = _fetch_captions(ydl, info, cfg.caption_langs, job_dir)
                 info = ydl.process_ie_result(info, download=True)
         except yt_dlp.utils.DownloadError as e:
             raise RuntimeError(_download_problem(str(e), cfg)) from None
@@ -141,11 +138,10 @@ def _download(url: str, cfg: Config, job_dir: Path, on_details=None) -> Source:
     if video is None:
         raise RuntimeError("Download finished but no video file was found")
 
-    captions = _pick_captions(job_dir, info, cfg.caption_langs)
     if captions:
         log(f"Found captions: {captions.name}")
     else:
-        log("No captions on this video; will transcribe the audio")
+        log("No usable captions for this video; will transcribe the audio")
 
     vid = info.get("id")
     return Source(
@@ -179,14 +175,38 @@ def _download_problem(error: str, cfg: Config) -> str:
             "(or safari, firefox, edge, brave). No password is typed or stored.")
 
 
-def _pick_captions(job_dir: Path, info: dict, langs: list[str]) -> Path | None:
-    """Prefer human-made subtitles over auto-generated ones, in the configured language order."""
-    files = {p.name.split(".")[-2]: p for p in job_dir.glob("video.*.json3")}
-    if not files:
-        return None
-    manual = set((info.get("subtitles") or {}).keys())
-    for pool in (manual, set(files)):
+def _caption_choices(info: dict, langs: list[str]) -> list[tuple[str, dict]]:
+    """json3 caption tracks to try, best first: human-made ones, then auto-generated ones, each in
+    the configured language order. Among auto-generated tracks "<lang>-orig" goes first: it is the
+    speech as spoken, while plain "<lang>" can be a translation of a dub, which YouTube may refuse (429)."""
+    choices: dict[str, dict] = {}
+    for kind in ("subtitles", "automatic_captions"):
+        tracks = info.get(kind) or {}
         for lang in langs:
-            if lang in files and lang in pool:
-                return files[lang]
-    return next(iter(files.values()))
+            names = [n for n in tracks if re.fullmatch(lang, n)]
+            if kind == "automatic_captions":
+                names = [n for n in tracks if n in {f"{m}-orig" for m in [lang, *names]}] + names
+            for name in names:
+                json3 = [f for f in tracks[name] if f.get("ext") == "json3"]
+                if json3 and name not in choices:
+                    choices[name] = json3[-1]
+    return list(choices.items())
+
+
+def _fetch_captions(ydl, info: dict, langs: list[str], job_dir: Path) -> Path | None:
+    """Download the best caption track YouTube will give us. A refused one is skipped, not fatal."""
+    from yt_dlp.networking.exceptions import network_exceptions
+    from yt_dlp.utils import YoutubeDLError
+
+    for name, track in _caption_choices(info, langs):
+        path = job_dir / f"video.{name}.json3"
+        if path.exists():
+            return path
+        try:
+            ydl.dl(str(path), {"http_headers": info.get("http_headers"), **track}, subtitle=True)
+        except (YoutubeDLError, OSError, ValueError, *network_exceptions) as e:
+            log(f"Couldn't get the “{name}” captions ({e}); trying the next option")
+            continue
+        if path.exists():
+            return path
+    return None
