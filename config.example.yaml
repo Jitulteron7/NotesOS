@@ -38,7 +38,7 @@ model: claude-sonnet-5-5
 effort: medium            # low | medium | high | xhigh | max
 max_workers: 4            # sections written in parallel
 batch: false              # true = half price via Anthropic's Batches API (Claude only; needs an Anthropic key or sign-in); same as --batch
-cost_warn_usd: 5          # ask before a job estimated above this ($); 0 = never ask
+cost_warn_usd: 5          # above this estimate ($) Enter alone isn't enough, you type y; 0 = no limit. It always asks
 # prices: {claude-sonnet-5-5: [2, 10]}   # $ per million tokens (input, output) if yours differ
 
 # Transcription (only used when the video has no captions)

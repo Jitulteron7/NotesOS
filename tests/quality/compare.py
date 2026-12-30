@@ -101,6 +101,7 @@ def _describe(side: dict) -> str:
 
 def _make(side: dict) -> Path:
     from notesos import pipeline
+    from notesos.approval import Approval
 
     cfg, job = side["cfg"], side["job"]
     work = cfg.jobs_dir / job.name
@@ -121,7 +122,7 @@ def _make(side: dict) -> Path:
     # Downloads and YouTube: reuse the transcript; frames are sampled again from the video file.
     src = Source(**source)
     segments = read_json(work / "transcript.json")
-    return pipeline._make_notes(src, segments, cfg, work, confirm=lambda *_: True)
+    return pipeline._make_notes(src, segments, cfg, work, Approval(lambda *_: True))
 
 
 def _report(side: dict) -> dict:

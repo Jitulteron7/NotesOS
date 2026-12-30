@@ -24,7 +24,7 @@ With nothing after it, in a terminal, `notesos` opens the [interactive prompt](#
 | `notesos serve` | Capture server for the Chrome extension (default `127.0.0.1:8765`). |
 | `notesos course [NAME]` | List courses, or build one course book from finished lessons. |
 | `notesos share FOLDER...` | Make one HTML file with the screenshots inside, for sending. New notes get it already. |
-| `notesos cost [TARGET]` | What Claude calls have cost: one job, one course, or everything. |
+| `notesos cost [TARGET]` | What AI calls have cost: one job, one course, or everything. |
 | `notesos setup` | Choose how to reach Claude, the model, and where notes go. |
 | `notesos doctor` | Check that ffmpeg, yt-dlp, Claude and the rest are in place. |
 | `notesos update` | Update Notes OS, and yt-dlp with it. |
@@ -38,7 +38,7 @@ notesos ~/Movies/lecture.mp4 --style cheatsheet
 notesos url1 url2 file.mp4                 # several, one after another
 notesos lecture.mp4 --redo-notes           # keep the download and transcript
 notesos lecture.mp4 --fresh                # ignore cached work for this video
-notesos lecture.mp4 --batch -y             # half price; don't stop to confirm the cost
+notesos lecture.mp4 --batch -y             # half price; make them without asking
 notesos --youtube-login chrome "https://www.youtube.com/watch?v=VIDEO_ID"
 ```
 
@@ -61,9 +61,9 @@ Flags override `config.yaml` for that run. The same flags work on `notesos finis
 | `--batch` | Claude only. Send the sections as one Anthropic batch at half price. Usually under an hour, at most 24. Needs an API key or `ant auth login`. |
 | `--redo-notes` | Keep the download and transcript; rewrite the notes. |
 | `--fresh` | Ignore cached work for these videos. `make` only. |
-| `-y, --yes` | Don't stop to show the cost before Claude writes the notes. Still warns above `cost_warn_usd` (default $5). |
+| `-y, --yes` | Make the notes without asking. The cost and time are still shown. Also works on `notesos course`. |
 
-In a terminal, Notes OS prints the estimated cost and waits (`Enter` to start, `b` for batch, `m` to pick a model, `n` to cancel). Above the warn limit, type `y`. `-y` and piped input skip the question. Ctrl-C stops after the sections already being written are saved; press it again to quit at once. Finished steps are kept, so the same command resumes.
+Nothing is paid for without your yes. In a terminal, Notes OS shows the cost and time and waits (`Enter` to start, `b` for batch, `m` to pick a model, `n` for not now, `a` for all when there are several videos). Above `cost_warn_usd` (default $5), or when the price isn't known, type `y`. Without a terminal (scripts, pipes, output to a file) it shows the estimate and stops with exit code 3; run it again with `--yes`. Ctrl-C stops after the sections already being written are saved; press it again to quit at once. Finished steps are kept, so the same command resumes.
 
 `notesos setup` is offered the first time you run `notesos` or `notesos make` in a terminal, when Claude, ffmpeg or a notes folder still needs choosing.
 
@@ -161,4 +161,5 @@ docker compose run --rm notesos --help
 | 0 | The command finished. |
 | 1 | A video, course, doctor check, setup, or update failed. Other videos in the same `make` still run. |
 | 2 | Claude rejected the API key or sign-in, or `notesos setup` was not run in a terminal. |
+| 3 | Nothing failed, but the notes need a yes: there was no terminal to ask in and no `--yes`. |
 | 130 | Stopped with Ctrl-C. |

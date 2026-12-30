@@ -69,6 +69,10 @@ class SessionIn(BaseModel):
     duration: float | None = Field(default=None, ge=0, le=MAX_SECONDS)
 
 
+class ApproveIn(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+
+
 class Span(BaseModel):
     id: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
     start: float = Field(ge=0, le=MAX_SECONDS)
@@ -138,7 +142,8 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
             "frames": sum(1 for _ in (job_dir / "frames_raw").glob("t*.jpg")),
             "caption_segments": len(read_json(caps)) if caps.exists() else 0,
             "audio_chunks": sum(1 for _ in (job_dir / "audio").glob("a*.webm")),
-            "state": "capturing", "error": None, "notes_path": None, "notes_url": None,
+            # capturing → preparing (free) → waiting (for a yes to `estimate`) → working → done
+            "state": "capturing", "error": None, "notes_path": None, "notes_url": None, "estimate": None,
             "frame_interval": cfg.frame_interval,  # the extension takes one screenshot per this many video seconds
             # ...or, where it can read the video's pixels, one whenever the picture changes (scenes.py)
             "scene": {"on": cfg.capture_on_change, "change": cfg.change_threshold, "backup": cfg.backup_interval},
@@ -146,7 +151,9 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
         st = job_dir / "status.json"
         if st.exists():
             out.update(read_json(st))
-        if out["state"] == "working" and not runner.is_running(job_dir.name):
+        out["can_decline"] = (out.pop("before", None) or {}).get("state") == "done"  # there are older notes to keep
+        out.pop("redo", None)
+        if out["state"] in ("preparing", "working") and not runner.is_running(job_dir.name):
             out.update(state="error", error="Stopped before the notes were finished (server restarted). Finish again.")
         rows = usage.read(job_dir)
         out["cost_usd"] = usage.total(rows)["usd"] if rows else None
@@ -155,6 +162,7 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
 
             book = output_dir / slugify(src["course"]) / "index.html"
             out["course_url"] = f"/notes/{slugify(src['course'])}/index.html" if book.exists() else None
+            out["course_estimate"] = runner.course_estimates.get(slugify(src["course"]))
             out["course_refreshing"] = runner.is_running("course:" + slugify(src["course"]))
         saved = job_dir / "settings.json"
         if saved.exists():
@@ -170,7 +178,8 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
     @app.get("/health")
     def health(x_notesos_token: str | None = Header(default=None)):
         ok = bool(x_notesos_token) and secrets.compare_digest(x_notesos_token, token)
-        return {"ok": True, "app": "notesos", "authorized": ok}
+        # asks_first: notes are never started without a yes; the extension refuses to use a server without it.
+        return {"ok": True, "app": "notesos", "authorized": ok, "asks_first": True}
 
     def note_settings_or_422():
         try:
@@ -219,7 +228,8 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
 
     @app.get("/sessions/{job_id}", dependencies=[Depends(auth)])
     def get_session(job_id: str):
-        return status(job_dir_for(job_id))
+        job_dir = job_dir_for(job_id)
+        return {**status(job_dir), "course_lessons": runner.course_lessons(job_dir)}
 
     @app.post("/sessions/{job_id}/frames", dependencies=[Depends(auth)])
     async def add_frame(job_id: str, t: float = Form(..., ge=0, le=MAX_SECONDS), image: UploadFile = File(...),
@@ -316,18 +326,34 @@ def create_app(cfg: Config, token: str, allowed_hosts: set[str] | None = None,
 
     @app.post("/sessions/{job_id}/finish", dependencies=[Depends(auth)], status_code=202)
     def finish(job_id: str, redo: bool = False):
-        """Copy the current note defaults onto the lesson and make its notes. `redo` rewrites them."""
+        """Get the lesson ready (free) and work out what its notes would cost. They're made after `approve`.
+        Copies the current note defaults onto the lesson. `redo` rewrites all of its notes."""
         job_dir = job_dir_for(job_id)
-        runner.start(job_dir, redo=redo)
+        runner.prepare(job_dir, redo=redo)
+        return status(job_dir)
+
+    @app.post("/sessions/{job_id}/approve", dependencies=[Depends(auth)], status_code=202)
+    def approve(job_id: str, body: ApproveIn):
+        """The user's yes to the estimate with this id. If anything changed since, there's a new one to say yes to."""
+        job_dir = job_dir_for(job_id)
+        runner.approve(job_dir, body.id)
+        return status(job_dir)
+
+    @app.post("/sessions/{job_id}/decline", dependencies=[Depends(auth)])
+    def decline(job_id: str):
+        """Not now. A lesson that already has notes goes back to them; a new one keeps waiting."""
+        job_dir = job_dir_for(job_id)
+        runner.decline(job_dir)
         return status(job_dir)
 
     @app.post("/sessions/{job_id}/course", dependencies=[Depends(auth)], status_code=202)
-    def refresh_course(job_id: str):
-        """Write a new course summary for this lesson's course (one Claude call), in the background."""
+    def refresh_course(job_id: str, body: ApproveIn | None = None):
+        """A new course summary for this lesson's course (one AI call), in the background. Without the id of
+        its estimate this only works the estimate out (course_estimate); with it, that's the user's yes."""
         job_dir = job_dir_for(job_id)
         if not read_json(job_dir / "source.json").get("course"):
             raise HTTPException(400, "This lesson has no course")
-        runner.refresh_course(job_dir)
+        runner.refresh_course(job_dir, body.id if body else None)
         return status(job_dir)
 
     app.mount("/notes", StaticFiles(directory=output_dir, html=True), name="notes")
@@ -343,6 +369,7 @@ class _Runner:
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.lock = threading.Lock()
         self.running: set[str] = set()
+        self.course_estimates: dict[str, dict] = {}  # course slug -> estimate waiting for a yes
 
     def is_running(self, job_id: str) -> bool:
         with self.lock:
@@ -353,28 +380,75 @@ class _Runner:
         path = job_dir / "settings.json"
         return config_from_snapshot(self.cfg, read_json(path) if path.exists() else None)
 
-    def start(self, job_dir: Path, redo: bool = False) -> None:
+    def prepare(self, job_dir: Path, redo: bool = False) -> None:
         with self.lock:
             if job_dir.name in self.running:
                 return
-            self.running.add(job_dir.name)
-            # Snapshot now, so a change to the defaults while this lesson runs can't alter it,
-            # and remaking it later still starts from what the defaults say at that moment.
-            snap = lesson_snapshot(self.cfg, self.settings_path)
-            write_json(job_dir / "settings.json", snap)
-            lesson_cfg = config_from_snapshot(self.cfg, snap)
-        write_json(job_dir / "status.json", {"state": "working", "error": None, "notes_path": None})
-        self.pool.submit(self._work, job_dir, lesson_cfg, redo)
+            self._begin(job_dir, redo, approved=None)
 
-    def _work(self, job_dir: Path, cfg: Config, redo: bool) -> None:
+    def approve(self, job_dir: Path, estimate_id: str) -> None:
+        with self.lock:
+            st = _status(job_dir)
+            if job_dir.name in self.running or st.get("state") != "waiting":
+                return  # a second click, or a yes that was already used
+            if (st.get("estimate") or {}).get("id") != estimate_id:
+                return  # said to an older estimate; the reply shows the current one
+            changed = lesson_snapshot(self.cfg, self.settings_path) != read_json(job_dir / "settings.json")
+            # Changed note settings: work out a new estimate instead.
+            self._begin(job_dir, st.get("redo", False), approved=None if changed else st["estimate"])
+
+    def decline(self, job_dir: Path) -> None:
+        with self.lock:
+            st = _status(job_dir)
+            before = st.get("before") or {}
+            if job_dir.name in self.running or st.get("state") != "waiting" or before.get("state") != "done":
+                return
+            write_json(job_dir / "status.json", before)
+
+    def _begin(self, job_dir: Path, redo: bool, approved: dict | None) -> None:
+        """Called with the lock held. approved: the estimate the user said yes to."""
+        # Snapshot now, so a change to the defaults while this lesson runs can't alter it,
+        # and remaking it later still starts from what the defaults say at that moment.
+        snap = lesson_snapshot(self.cfg, self.settings_path)
+        st = _status(job_dir)
+        before = st.get("before") if st.get("state") in ("preparing", "waiting", "working") else st
+        before = {k: (before or {}).get(k) for k in ("state", "error", "notes_path")}
+        self.running.add(job_dir.name)
+        write_json(job_dir / "settings.json", snap)
+        write_json(job_dir / "status.json", {
+            "state": "working" if approved else "preparing", "error": None, "notes_path": before["notes_path"],
+            "before": before, "redo": redo, "estimate": approved})
+        self.pool.submit(self._work, job_dir, config_from_snapshot(self.cfg, snap), redo, approved, before)
+
+    def _work(self, job_dir: Path, cfg: Config, redo: bool, approved: dict | None, before: dict) -> None:
+        from .approval import Approval, NotApproved
+        from .ask import as_dict
+        from .course import due_after
         from .models import NotesError
         from .pipeline import run_captured
 
+        # The yes covers a course summary only if one was part of what was shown.
+        course_ok = bool(approved and approved["course"])
+
+        def confirm(plan) -> bool:
+            if plan.id == approved["id"]:
+                return True
+            raise NotApproved(plan, asked=False)  # more was captured since: show the new estimate
+
         try:
-            path = run_captured(job_dir, cfg, redo_notes=redo)
+            course = read_json(job_dir / "source.json").get("course")
+            course_usd = due_after(job_dir, course, cfg) if approved is None or course_ok else None
+            path = run_captured(job_dir, cfg, redo_notes=redo, confirm=confirm if approved else None,
+                                course_usd=course_usd)
             result = {"state": "done", "error": None, "notes_path": str(path)}
             write_json(job_dir / "status.json", result)  # the course book reads it
-            self._update_course(job_dir, cfg)
+            approval = Approval()
+            if course_ok:
+                approval.allow({"course": 1})
+            self._update_course(job_dir, cfg, approval)
+        except NotApproved as e:
+            result = {"state": "waiting", "error": None, "notes_path": before["notes_path"], "before": before,
+                      "redo": redo, "estimate": as_dict(e.plan)}
         except (NotesError, RuntimeError, FileNotFoundError) as e:
             result = {"state": "error", "error": str(e), "notes_path": None}
         except Exception as e:  # keep the server alive; show the problem in the extension
@@ -385,9 +459,9 @@ class _Runner:
         with self.lock:
             self.running.discard(job_dir.name)
 
-
-    def _update_course(self, job_dir: Path, cfg: Config) -> None:
+    def _update_course(self, job_dir: Path, cfg: Config, approval) -> None:
         """With two or more finished lessons in this lesson's course, refresh the course book."""
+        from .approval import NotApproved
         from .course import build_course, find_lessons, match_course
 
         course = read_json(job_dir / "source.json").get("course")
@@ -397,30 +471,55 @@ class _Runner:
             courses = find_lessons(cfg)
             name = match_course(courses, course)
             if name and len(courses[name]) >= 2:
-                # No new course summary unless the course has grown a lot since the last one;
-                # "Refresh course summary" in the popup asks for one.
-                build_course(name, courses[name], cfg, refresh=None)
+                # No new course summary unless the course has grown a lot since the last one and it was
+                # part of this lesson's yes; "Refresh course summary" in the popup asks for one.
+                build_course(name, courses[name], cfg, refresh=None, approval=approval)
+        except NotApproved:
+            log("The course book needs a summary first: “Refresh course summary” in the extension, or `notesos course`")
         except Exception as e:  # the lesson's notes are done either way
             log(f"Course book not updated: {type(e).__name__}: {e}")
 
-    def refresh_course(self, job_dir: Path) -> None:
+    def course_lessons(self, job_dir: Path) -> int:
+        """Finished lessons in this lesson's course: two or more can make a course book."""
+        from .course import find_lessons
         from .util import slugify
 
-        key = "course:" + slugify(read_json(job_dir / "source.json")["course"])
+        course = read_json(job_dir / "source.json").get("course")
+        found = find_lessons(self.cfg) if course else {}
+        return next((len(ls) for name, ls in found.items() if slugify(name) == slugify(course)), 0)
+
+    def refresh_course(self, job_dir: Path, estimate_id: str | None = None) -> None:
+        """Without a yes (the id of the estimate shown), work out the estimate. A summary that is up to
+        date costs nothing, so then the book is simply rebuilt."""
+        from .approval import Approval
+        from .ask import as_dict
+        from .course import build_course, find_lessons, match_course, overview_plan
+        from .util import slugify
+
+        course = read_json(job_dir / "source.json")["course"]
+        slug = slugify(course)
+        key = "course:" + slug
+        cfg = self._lesson_cfg(job_dir)
+        courses = find_lessons(cfg)
+        name = match_course(courses, course)
+        if not name:
+            return
+        plan = overview_plan(name, courses[name], cfg)
         with self.lock:
             if key in self.running:
                 return
+            if plan is not None and plan.id != estimate_id:
+                self.course_estimates[slug] = as_dict(plan)
+                return
+            self.course_estimates.pop(slug, None)
             self.running.add(key)
-        cfg = self._lesson_cfg(job_dir)
+        approval = Approval()
+        if plan is not None:
+            approval.allow(plan.calls)
 
         def work():
-            from .course import build_course, find_lessons, match_course
-
             try:
-                courses = find_lessons(cfg)
-                name = match_course(courses, read_json(job_dir / "source.json")["course"])
-                if name:
-                    build_course(name, courses[name], cfg, refresh=True)
+                build_course(name, courses[name], cfg, refresh=True, approval=approval)
             except Exception as e:
                 log(f"Course summary not refreshed: {type(e).__name__}: {e}")
             finally:
@@ -428,6 +527,11 @@ class _Runner:
                     self.running.discard(key)
 
         self.pool.submit(work)
+
+
+def _status(job_dir: Path) -> dict:
+    path = job_dir / "status.json"
+    return read_json(path) if path.exists() else {}
 
 
 def serve(cfg: Config, port: int | None = None, host: str | None = None) -> None:

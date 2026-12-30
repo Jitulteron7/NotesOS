@@ -5,10 +5,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Changed
+- **Notes are never made without your yes.** Before anything is paid for, Notes OS shows what is left to write, the cost and now also the time, and asks: in the terminal, on the lesson page and in the extension's popup, and for course summaries. Lessons from the extension used to start by themselves; they now wait in the popup, with a count on the icon and **Make all**. Scripts and piped commands used to go ahead; they now stop with exit code 3 unless `--yes` is given. Update the extension and the server together (reload the extension after `notesos update`).
+- Saying no loses nothing: a remake (`--redo-notes`, **Remake notes**) and `--fresh` keep the old notes and downloads until you say yes, and what was spent before is always kept.
+- Estimates use what each kind of call has cost and taken you before, so short videos are no longer estimated too low.
 - Python 3.11 or newer is needed (it was 3.10, which no longer gets updates).
 - The project is now called **Notes OS** (it was vnotes). The Python package and command are `notesos`, state lives in `~/.notesos/` (copy the token from `~/.notesos/token` into the extension's options after upgrading), the extension header is `X-Notesos-Token`, and the Docker image and service are `notesos`.
 
 ### Fixed
+- A video whose chapters are all under 2 minutes is no longer written as one big section, which gave thin notes and few screenshots. Short chapters are now joined into sections of about 8 minutes, and Claude is told all their titles.
 - A caption file YouTube refuses (seen on videos with dubbed audio) no longer stops the whole video: the next captions are tried, then the audio is transcribed. Auto-generated captions in the language actually spoken are now preferred over YouTube's translations.
 
 ### Added

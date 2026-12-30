@@ -18,12 +18,17 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from .approval import Approval
 from .config import Config
 from .html import write_book
 from .progress import task
 from .share import write_share
 from .util import fmt_ts, log, read_json, slugify, write_json
+
+if TYPE_CHECKING:
+    from .llm import CostPlan
 
 
 @dataclass
@@ -48,6 +53,8 @@ def find_lessons(cfg: Config) -> dict[str, list[Lesson]]:
             st = read_json(job / "status.json")
         except (FileNotFoundError, json.JSONDecodeError):
             continue
+        if st.get("before") and st.get("state") != "done":
+            st = st["before"]  # being remade, or waiting for a yes: its notes are still there
         if not src.get("course") or st.get("state") != "done" or not st.get("notes_path"):
             continue
         notes_dir = Path(st["notes_path"]).parent
@@ -77,13 +84,16 @@ def match_course(courses: dict[str, list[Lesson]], name: str) -> str | None:
     return partial[0] if len(partial) == 1 else None
 
 
-def build_course(course: str, lessons: list[Lesson], cfg: Config, refresh: bool | None = True) -> Path:
-    """refresh: True = a new course overview if the lessons changed; None = only when the course
+def build_course(course: str, lessons: list[Lesson], cfg: Config, refresh: bool | None = True,
+                 approval: Approval | None = None) -> Path:
+    """A new course overview is paid for, so it needs `approval`: asked here when refresh is True. With
+    refresh=None and no yes for it, the book keeps its old overview.
+    refresh: True = a new course overview if the lessons changed; None = only when the course
     has grown a lot since the last one (after each lesson, from the server); False = never."""
     out_dir = cfg.notes_root() / slugify(course)
     out_dir.mkdir(parents=True, exist_ok=True)
     log(f"Course book: “{course}” ({len(lessons)} lesson{'s' if len(lessons) != 1 else ''})")
-    overview, covered = _course_overview(course, lessons, cfg, out_dir, refresh)
+    overview, covered = _course_overview(course, lessons, cfg, out_dir, refresh, approval or Approval())
 
     chapters, heads, bodies = [], [], []
     for i, lesson in enumerate(lessons, 1):
@@ -174,9 +184,77 @@ def _tsv(s: str) -> str:
 AUTO_REFRESH = (5, 1.5)  # automatic new overview once 5 more lessons, or 50% more, than it covers
 
 
+def overview_plan(course: str, lessons: list[Lesson], cfg: Config) -> CostPlan | None:
+    """What a new course overview would cost now; None if the saved one is up to date (nothing to pay)."""
+    from .llm import cost_plan
+
+    system, content, key = _overview_request(course, lessons, cfg)
+    if (_saved_overview(course, cfg) or {}).get("key") == key:
+        return None
+    return cost_plan(0, 0, cfg, course_usd=overview_cost(len(system) + len(content[0]["text"]), cfg), keys=[key])
+
+
+def overview_cost(characters: int, cfg: Config) -> float:
+    from .usage import cost
+
+    tokens = {"input_tokens": characters // 4, "output_tokens": 3000}  # replies so far: 2.4k–2.8k tokens
+    usd = cost(cfg.model, prices=cfg.prices, **tokens)
+    return cost("claude-opus-5-5", **tokens) if usd is None else usd
+
+
+def due_after(job_dir: Path, course: str | None, cfg: Config) -> float | None:
+    """The cost of the course overview that comes due once this lesson is finished; None if none does."""
+    if not course:
+        return None
+    courses = find_lessons(cfg)
+    name = next((c for c in courses if slugify(c) == slugify(course)), None)
+    others = [l for l in courses.get(name, []) if l.job_dir.name != job_dir.name]
+    if not others or not _grown(_saved_overview(name, cfg), len(others) + 1):
+        return None
+    characters = len(_overview_request(name, others, cfg)[1][0]["text"])
+    return overview_cost(round(characters * (len(others) + 1) / len(others)), cfg)
+
+
+def _grown(saved: dict | None, lessons: int) -> bool:
+    if not saved:
+        return True
+    covered = saved.get("lessons", lessons)
+    return lessons - covered >= AUTO_REFRESH[0] or lessons >= covered * AUTO_REFRESH[1]
+
+
+def _saved_overview(course: str, cfg: Config) -> dict | None:
+    path = cfg.notes_root() / slugify(course) / "course-overview.json"
+    return read_json(path) if path.exists() else None
+
+
 def _course_overview(course: str, lessons: list[Lesson], cfg: Config, out_dir: Path,
-                     refresh: bool | None = True) -> tuple[dict, int]:
+                     refresh: bool | None, approval: Approval) -> tuple[dict, int]:
     """The course overview and how many lessons it covers."""
+    system, content, key = _overview_request(course, lessons, cfg)
+    saved = _saved_overview(course, cfg)
+    if saved:
+        covered = saved.get("lessons", len(lessons))
+        if saved.get("key") == key:
+            return saved["overview"], len(lessons)
+        if refresh is False or (refresh is None and not (_grown(saved, len(lessons)) and approval.covers("course"))):
+            return saved["overview"], min(covered, len(lessons))
+
+    if not approval.covers("course"):
+        change = approval.ask(overview_plan(course, lessons, cfg))
+        if change:
+            cfg.update(change)
+        return _course_overview(course, lessons, cfg, out_dir, refresh, approval)
+
+    from .llm import Overview, _call, make_client
+
+    with task("Writing the course overview, glossary and review questions"):
+        data = _call(make_client(cfg), cfg, system, content, Overview, approval=approval,
+                     log_dir=cfg.jobs_dir / "_courses" / slugify(course), kind="course").model_dump()
+    write_json(out_dir / "course-overview.json", {"key": key, "overview": data, "lessons": len(lessons)})
+    return data, len(lessons)
+
+
+def _overview_request(course: str, lessons: list[Lesson], cfg: Config) -> tuple[str, list[dict], str]:
     body = "\n\n".join(
         f"## Lesson {i}: {l.title} ({fmt_ts(l.duration)})\nSummary: {l.overview['tldr']}\nTakeaways:\n"
         + "\n".join(f"- {t}" for t in l.overview["key_takeaways"])
@@ -184,18 +262,6 @@ def _course_overview(course: str, lessons: list[Lesson], cfg: Config, out_dir: P
            if l.overview["glossary"] else "")
         for i, l in enumerate(lessons, 1))
     key = hashlib.sha1((cfg.model + "\n" + course + "\n" + body).encode()).hexdigest()[:16]
-    cache = out_dir / "course-overview.json"
-    cached = read_json(cache) if cache.exists() else None
-    if cached:
-        covered = cached.get("lessons", len(lessons))
-        if cached.get("key") == key:
-            return cached["overview"], len(lessons)
-        grown = len(lessons) - covered >= AUTO_REFRESH[0] or len(lessons) >= covered * AUTO_REFRESH[1]
-        if refresh is False or (refresh is None and not grown):
-            return cached["overview"], min(covered, len(lessons))
-
-    from .llm import Overview, _call, make_client
-
     lang = f"Write in {cfg.notes_language}." if cfg.notes_language else "Write in the same language as the lessons."
     content = [{"type": "text", "text":
         f"Course: {course}\n{len(lessons)} lessons, in the order they were studied.\n\n"
@@ -206,8 +272,4 @@ def _course_overview(course: str, lessons: list[Lesson], cfg: Config, out_dir: P
         f"from different lessons. {lang}\n\n<lessons>\n{body}\n</lessons>"}]
     system = ("You write the overview for a book of study notes made from a course's video lessons. "
               "Base everything on the lesson summaries provided; do not add outside facts.")
-    with task("Writing the course overview, glossary and review questions"):
-        data = _call(make_client(cfg), cfg, system, content, Overview,
-                     log_dir=cfg.jobs_dir / "_courses" / slugify(course), kind="course").model_dump()
-    write_json(cache, {"key": key, "overview": data, "lessons": len(lessons)})
-    return data, len(lessons)
+    return system, content, key

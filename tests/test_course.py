@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import allowed, yes
 from notesos import llm
 from notesos.config import Config
 from notesos.course import build_course, find_lessons, match_course
@@ -102,7 +103,7 @@ def test_book_has_lessons_in_watched_order(cfg):
     assert set(courses) == {COURSE, "Something else"}
     assert [l.title for l in courses[COURSE]] == ["First watched", "Second watched"]
 
-    book = build_course(COURSE, courses[COURSE], cfg)
+    book = build_course(COURSE, courses[COURSE], cfg, approval=yes())
     html = book.read_text()
     assert html.index("First watched") < html.index("Second watched")
     assert "Lesson 1 of 2" in html and "Chapter 1 of" not in html
@@ -118,11 +119,11 @@ def test_book_has_lessons_in_watched_order(cfg):
 def test_overview_cached_until_lessons_change(cfg):
     _lesson(cfg, 1, "Lesson one", watched=1000)
     _lesson(cfg, 2, "Lesson two", watched=2000)
-    build_course(COURSE, find_lessons(cfg)[COURSE], cfg)
-    build_course(COURSE, find_lessons(cfg)[COURSE], cfg)
+    build_course(COURSE, find_lessons(cfg)[COURSE], cfg, approval=yes())
+    build_course(COURSE, find_lessons(cfg)[COURSE], cfg, approval=yes())
     assert len(cfg.calls) == 1
     _lesson(cfg, 3, "Lesson three", watched=3000)
-    build_course(COURSE, find_lessons(cfg)[COURSE], cfg)
+    build_course(COURSE, find_lessons(cfg)[COURSE], cfg, approval=yes())
     assert len(cfg.calls) == 2 and "Lesson 3: Lesson three" in cfg.calls[-1]
 
 
@@ -139,17 +140,17 @@ def test_after_each_lesson_summary_waits_until_course_grows(cfg):
     grown a lot; then it writes a new summary. A refresh on request always does."""
     for n in range(1, 5):
         _lesson(cfg, n, f"Lesson {n}", watched=1000 * n)
-    build_course(COURSE, find_lessons(cfg)[COURSE], cfg, refresh=None)  # first book: needs a summary
+    build_course(COURSE, find_lessons(cfg)[COURSE], cfg, refresh=None, approval=allowed(course=1))  # first book: needs a summary
     assert len(cfg.calls) == 1
     _lesson(cfg, 5, "Lesson 5", watched=5000)
-    book = build_course(COURSE, find_lessons(cfg)[COURSE], cfg, refresh=None)
+    book = build_course(COURSE, find_lessons(cfg)[COURSE], cfg, refresh=None, approval=allowed(course=1))
     assert len(cfg.calls) == 1
     html = book.read_text()
     assert "covers 4 of 5 lessons" in html and "Lesson 5" in html  # the new lesson is in the book anyway
     _lesson(cfg, 6, "Lesson 6", watched=6000)
-    build_course(COURSE, find_lessons(cfg)[COURSE], cfg)  # "Refresh course summary"
+    build_course(COURSE, find_lessons(cfg)[COURSE], cfg, approval=yes())  # "Refresh course summary"
     assert len(cfg.calls) == 2
     for n in range(7, 10):
         _lesson(cfg, n, f"Lesson {n}", watched=1000 * n)
-    build_course(COURSE, find_lessons(cfg)[COURSE], cfg, refresh=None)  # 9 >= 6 x 1.5: grown enough
+    build_course(COURSE, find_lessons(cfg)[COURSE], cfg, refresh=None, approval=allowed(course=1))  # 9 >= 6 x 1.5: grown enough
     assert len(cfg.calls) == 3

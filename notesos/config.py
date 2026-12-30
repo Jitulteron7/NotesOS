@@ -100,7 +100,7 @@ class Config(BaseModel):
     # Cost
     batch: bool = False  # half price via Anthropic's Batches API (needs ANTHROPIC_API_KEY); not for notesos serve
     batch_poll_seconds: float = 30.0
-    cost_warn_usd: float = 5.0  # ask (CLI) or warn (server) before a job estimated above this; 0 = never
+    cost_warn_usd: float = 5.0  # above this estimate the yes has to be typed (or clicked twice); 0 = no limit
     prices: dict = {}  # extra/override $ per million tokens: {model: [input, output]}
 
     @field_validator("format", mode="before")
@@ -279,7 +279,7 @@ ADVANCED_SETTINGS = (
     Setting("crop", "Crop", "advanced"),
     Setting("min_on_screen", "Minimum time on screen (seconds)", "advanced", step=1),
     Setting("min_frame_score", "Minimum screenshot score", "advanced", step=0.1, empty="none"),
-    Setting("cost_warn_usd", "Cost warning ($)", "advanced", "0 = never warn", step=1),
+    Setting("cost_warn_usd", "Cost warning ($)", "advanced", "Above this it asks twice. 0 = no limit", step=1),
     Setting("smart_ranking", "Smart ranking", "advanced"),
     Setting("use_chapters", "Use YouTube chapters", "advanced"),
     Setting("skip_intro_outro", "Skip intro and outro cards", "advanced"),

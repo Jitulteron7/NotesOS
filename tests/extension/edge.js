@@ -120,6 +120,9 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   const t0 = Date.now();
   for (; Date.now() - t0 < 300000; await sleep(4000)) {
     [b] = await session(URL_B);
+    if (b.state === "waiting") {
+      await tab.locator("notesos-ui #ask .card").getByText("Make notes", { exact: true }).click({ timeout: 10000 }).catch(() => {});
+    }
     if (["done", "error"].includes(b.state)) break;
   }
   console.log(`     after the end: state ${b.state} ${b.error || ""} in ${Math.round((Date.now() - t0) / 1000)} s, pill "${await pill()}"`);

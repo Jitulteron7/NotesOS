@@ -51,7 +51,7 @@ Want to see a whole result before installing anything? The [sample notes](docs/d
 - **Course books.** Finished lessons of a course are merged into one book with a combined overview, glossary and questions.
 - **Note settings in the browser.** Style, format, language, model and more, set once in the extension's options.
 - **Private by design.** The server listens only on your machine and needs a token. Whisper runs locally. The only outside service called is the AI model you configure ([PRIVACY.md](PRIVACY.md)).
-- **Costs stay visible.** Every Claude call is logged with its price, and batch mode halves the bill for videos you don't need right away.
+- **No surprise costs.** You see the cost and time and say yes before any notes are made. Every AI call is logged with its price, and batch mode halves the bill for videos you don't need right away.
 - **Your choice of AI.** Claude through Anthropic or Vertex AI, or [another company's model](#other-ai-models): ChatGPT, Gemini, Amazon Bedrock, OpenRouter, Ollama and more.
 - A **Docker image** for the CLI and the capture server.
 
@@ -173,7 +173,7 @@ To deploy the server elsewhere, run the same image with `--host 0.0.0.0`, a volu
 .venv/bin/notesos url1 url2 file.mp4            # several at once
 ```
 
-Or run `notesos` on its own for a prompt: paste YouTube links or drag video files from Finder into the terminal and press Enter. Each one shows its progress and its cost before Claude starts, and the prompt comes back when the notes are done (Ctrl-C stops the current video and returns to the prompt).
+Or run `notesos` on its own for a prompt: paste YouTube links or drag video files from Finder into the terminal and press Enter. Each one shows its progress, then its cost and time, and asks before the notes are written, and the prompt comes back when the notes are done (Ctrl-C stops the current video and returns to the prompt).
 
 Every command (`make`, `shell`, `serve`, `finish`, `course`, `cost`, `setup`, `doctor`, `update`) and every flag is in the [CLI reference](docs/cli.md). `notesos --help` and `notesos <command> --help` print the same list from the installed command.
 
@@ -271,7 +271,7 @@ For lessons you can't download (Udemy, Coursera, DeepLearning.AI and any page wi
 1. Start the server and keep it running: `.venv/bin/notesos serve` (prints a token).
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked** and choose the `extension` folder.
 3. In the extension's **Options**, paste the token and click **Save and test**. The same page has **Note settings**: style, format, language, model and the rest of the note options. What you save there is the default for every lesson you capture. It is stored in `~/.notesos/note-settings.json` on the machine running the server, and anything you leave alone keeps following `config.yaml`. The command line is unchanged.
-4. Play a lesson. A card asks **Make notes from this video?** Click **Start** (or **Always on this site**). A pill shows it's recording; when the video ends, or you click **Make notes now**, the notes are made and **Open notes** appears. Moving on to the next lesson keeps recording.
+4. Play a lesson. A card asks **Make notes from this video?** Click **Start** (or **Always on this site**). A pill shows it's recording; when the video ends, or you click **Make notes now**, it shows the cost and time. Click **Make notes** and **Open notes** appears when they're done; **Not now** leaves the lesson waiting in the popup. Moving on to the next lesson keeps recording.
 
 The extension reads the captions the player has already loaded (its subtitle track, or the caption file it downloads) and takes a screenshot whenever the picture changes and settles (a new slide, the next bullet, code after it stops scrolling), read from the video itself at full size. Where the page can't read the video's pixels (DRM, video from another site), it screenshots the tab every 4 seconds of video instead. On Udemy, Coursera and DeepLearning.AI it also names the course, so lessons are grouped in `notes/<course>/`. Pages that were open before you installed the extension need a reload.
 
@@ -311,19 +311,27 @@ Every AI call is logged with its tokens and price in `jobs/<id>/usage.jsonl`. Ea
 .venv/bin/notesos cost "machine learning"   # one course (its lessons and course book)
 ```
 
-Claude prices are Anthropic's list prices; Vertex AI bills separately and may differ. Other companies' prices come from the list that ships with Pydantic AI. Set `prices:` in config.yaml for other rates. In a terminal, the CLI shows what the notes will cost before Claude writes them (a rough figure from the video's length before a download, then the exact number of sections once the transcript is ready) and waits:
+Claude prices are Anthropic's list prices; Vertex AI bills separately and may differ. Other companies' prices come from the list that ships with Pydantic AI. Set `prices:` in config.yaml for other rates.
+
+**You always say yes first.** Downloading, the transcript and the screenshots are free, so they're done first. Then Notes OS shows the cost and the time, and waits:
 
 ```
-  10 sections to write · 3 already done
-  About $0.90–$1.40 with claude-sonnet-5-5 (from your past runs; list prices)
-  Enter start · b batch, half price (usually done within an hour) · m model · n cancel ›
+  10 sections to write · 3 already done · then the summary
+  Cost: about $0.42–$0.68 with claude-sonnet-5-5 (from your past runs; list prices)
+  Time: about 1–2 minutes
+  Enter start · b batch, half price (usually done within an hour) · m model · n not now ›
 ```
 
-`m` lists the models with this video's price on each; `b` appears when an Anthropic API key (or `ant auth login`) is available. Above `cost_warn_usd` (default $5) Enter alone doesn't start: type `y`. `-y` skips the question (scripts; it still warns above the limit), and so does piped input. The server never asks; it logs a warning above the limit.
+- `n` spends nothing and keeps everything done so far. Remaking notes keeps the old ones until you say yes.
+- `m` lists the models with this video's price on each. `b` appears when an Anthropic API key (or `ant auth login`) is available. With several videos, `a` says yes to all of them.
+- Above `cost_warn_usd` (default $5), or when the model's price isn't known, Enter alone doesn't start: type `y`.
+- Scripts and piped commands can't answer, so they show the estimate and stop with exit code 3. Add `--yes` to go ahead.
+- In the extension, the same question appears on the lesson page. If you leave without answering, the lesson waits in the popup, where **Make all** says yes to every waiting lesson.
+- If anything changes before your yes (more captured, another model or note setting), you get a new estimate.
 
 **Half price for videos you don't need right away:** `notesos <url or file> --batch` sends all sections as one batch to Anthropic's Message Batches API at 50% of the normal price. Most batches finish within an hour (at most 24 hours). You can stop with Ctrl-C and run the same command later: it picks the same batch up again. Vertex AI's Claude docs offer no batch API, so this needs an Anthropic API key or `ant auth login` (`notesos setup`), billed by Anthropic rather than Google Cloud. Normal runs keep using `provider`. Lessons from the extension never use batch.
 
-The course book is rebuilt after every finished lesson without calling Claude. A new course summary is written only when the course has grown a lot (5 more lessons, or 50% more), or when you click **Refresh course summary** in the popup or run `notesos course`.
+The course book is rebuilt after every finished lesson for free. A new course summary is due only when the course has grown a lot (5 more lessons, or 50% more); its cost is then part of that lesson's question. You can also ask for one with **Refresh course summary** in the popup or `notesos course`; both show the cost first.
 
 ## Development
 

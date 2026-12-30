@@ -1,7 +1,7 @@
 // Service worker: takes the screenshots (content scripts can't), crops them to the video,
 // and sends everything to `notesos serve`. The content script decides *when*; this does the work.
 
-import { api, ApiError, baseUrl, notesLink, settings } from "./api.js";
+import { api, ApiError, approve, baseUrl, notesLink, prepare, settings, waitingLessons } from "./api.js";
 import { looksLikeChapters, parseCaptions, parseYouTubeJson3 } from "./captions.js";
 
 const MIN_GAP_MS = 600; // Chrome allows ~2 tab screenshots per second
@@ -70,7 +70,19 @@ async function handle(msg, sender) {
       setBadge(tab.id, "");
       releaseAudio(tab.id);
       await flushQueue();
-      return { status: await api(`/sessions/${msg.jobId}/finish`, { method: "POST" }) };
+      const status = await prepare(msg.jobId);
+      watchWaiting(msg.jobId);
+      return { status };
+    }
+    case "approve": {
+      const status = await approve(msg.jobId, msg.id);
+      waitingLessons().catch(() => {});
+      return { status };
+    }
+    case "decline": {
+      const status = await api(`/sessions/${msg.jobId}/decline`, { method: "POST" });
+      waitingLessons().catch(() => {});
+      return { status };
     }
     case "status": {
       const status = await api(`/sessions/${msg.jobId}`);
@@ -86,8 +98,20 @@ async function handle(msg, sender) {
   }
 }
 
+// Once a lesson is ready for its question, count it on the icon: the user may have closed the lesson by then.
+async function watchWaiting(jobId) {
+  for (let i = 0; i < 300; i++) {
+    await new Promise((r) => setTimeout(r, 4000));
+    const st = await api(`/sessions/${jobId}`).catch(() => null);
+    if (st && st.state !== "preparing") break;
+  }
+  waitingLessons().catch(() => {});
+}
+
+chrome.runtime.onStartup.addListener(() => waitingLessons().catch(() => {}));
+
 function setBadge(tabId, text) {
-  chrome.action.setBadgeText({ tabId, text }).catch(() => {});
+  chrome.action.setBadgeText({ tabId, text: text || null }).catch(() => {}); // null: back to the waiting count
   if (text) chrome.action.setBadgeBackgroundColor({ tabId, color: text === "REC" ? "#dc2626" : "#6b7280" }).catch(() => {});
 }
 

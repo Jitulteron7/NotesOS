@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import yes
 from notesos import llm, progress
 from notesos.chunk import make_sections
 from notesos.config import Config
@@ -78,7 +79,7 @@ def test_ctrl_c_keeps_running_sections_and_starts_no_more(tmp_path: Path, monkey
     monkeypatch.setattr(llm, "make_client", lambda cfg: None)
     monkeypatch.setattr(llm, "as_completed", interrupted)
     with pytest.raises(KeyboardInterrupt):
-        llm.write_sections(src, sections, [], cfg, tmp_path)
+        llm.write_sections(src, sections, [], cfg, tmp_path, yes())
     for th in threading.enumerate():
         if th is not threading.current_thread() and th.name.startswith("ThreadPoolExecutor"):
             th.join(5)

@@ -64,6 +64,12 @@ const api = async (p) => (await fetch(SERVER + p, { headers: { "X-Notesos-Token"
     const ct = await page.evaluate(() => document.getElementById("v").currentTime);
     status = await api(`/sessions/${job.job_id}`);
     console.log(`t=${ct.toFixed(0)}s state=${status.state} frames=${status.frames} captions=${status.caption_segments}`);
+    if (status.state === "waiting") { // the question about cost and time
+      const ask = page.locator("notesos-ui #ask .card");
+      await ask.waitFor({ timeout: 10000 });
+      console.log("ask:", (await ask.innerText()).replace(/\s+/g, " "));
+      await ask.getByText("Make notes", { exact: true }).click();
+    }
     if (status.state === "done" || status.state === "error") break;
   }
   await page.locator("notesos-ui").getByText("Notes ready").waitFor({ timeout: 15000 }).catch(() => {});

@@ -1,5 +1,19 @@
 import pytest
 
+from notesos.approval import Approval
+
+
+def yes() -> Approval:
+    """An approval whose question is always answered with yes."""
+    return Approval(lambda plan: True)
+
+
+def allowed(**calls: int) -> Approval:
+    """An approval that was already given for these calls."""
+    approval = Approval()
+    approval.allow(calls)
+    return approval
+
 
 @pytest.fixture(autouse=True)
 def _no_saved_key(monkeypatch):

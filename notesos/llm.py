@@ -6,8 +6,9 @@ import base64
 import hashlib
 import io
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import anthropic
@@ -18,6 +19,7 @@ from .config import Config
 from .frames import frames_for
 from .ingest import Source
 from . import usage
+from .approval import Approval, check
 from .models import NotesError, SignInError, ask, connect
 from .progress import task
 from .util import fmt_ts, log, read_json, write_json
@@ -186,20 +188,28 @@ def _parse(resp, model: type[BaseModel]) -> tuple[BaseModel | None, str | None]:
 
 
 def _call(client, cfg: Config, system: str, content: list[dict], model: type[BaseModel],
-          max_tokens: int = 16000, log_dir: Path | None = None, kind: str = "call") -> BaseModel:
-    """One structured call, with a retry if the reply doesn't validate.
+          max_tokens: int = 16000, log_dir: Path | None = None, kind: str = "call",
+          approval: Approval | None = None) -> BaseModel:
+    """One structured call, with a retry if the reply doesn't validate. Refuses unless `approval` covers it.
     Every response's token usage (retries included) goes to log_dir/usage.jsonl."""
+    check(approval, _approval_kind(kind))
     last_err = None
     for attempt in range(2):
+        started = time.monotonic()
         reply = ask(client, cfg, system, content, model, max_tokens)
         if reply.usage is not None:
-            usage.record(log_dir, kind, cfg.model, reply.usage, cfg.prices)
+            usage.record(log_dir, kind, cfg.model, reply.usage, cfg.prices,
+                         seconds=time.monotonic() - started, effort=cfg.effort)
         if reply.result is not None:
             return reply.result
         last_err = reply.error
         if reply.cut_off:
             max_tokens *= 2
     raise NotesError(f"Could not get valid notes after retrying: {last_err}")
+
+
+def _approval_kind(kind: str) -> str:
+    return "section" if kind == "lesson" else kind
 
 
 def _key(*parts) -> str:
@@ -215,21 +225,37 @@ def _request_key(cfg: Config, system: str, content: list[dict], schema: type[Bas
 SECTION_COST = 0.25  # $ per section call on Opus 5.5 (~8 frames), before there is history to average
 
 
-def estimate_cost(n_calls: int, cfg: Config) -> float:
-    per_call = usage.average_section_cost(cfg.jobs_dir, cfg.model)
-    if per_call is None:  # scale the Opus 5.5 figure by this model's output price
-        price = usage.price(cfg.model, cfg.prices) or usage.PRICES["claude-opus-5-5"]
-        per_call = SECTION_COST * price[1] / usage.PRICES["claude-opus-5-5"][1]
-    return n_calls * per_call * (0.5 if cfg.batch else 1)
+OVERVIEW_SHARE = 0.3  # of that guess, for the overview call
+OVERVIEW_TIMES = 1.3  # ...and of what sections really cost, once that is known
 
 
-OVERVIEW_SHARE = 0.3  # the overview call costs about this much of a section call
+def call_costs(cfg: Config) -> tuple[dict[str, float], bool]:
+    """Full-price $ per call of each kind, and whether that comes from your own past runs."""
+    def past(kind: str, least: int = 3) -> float | None:
+        return usage.average_cost(cfg.jobs_dir, cfg.model, kind, least)
+
+    section, lesson = past("section"), past("lesson")
+    known = section is not None or lesson is not None
+    if section is None:
+        if lesson is not None:
+            section = lesson  # it writes the overview too, so a little high
+        else:  # scale the Opus 5.5 figure by this model's output price
+            price = usage.price(cfg.model, cfg.prices) or usage.PRICES["claude-opus-5-5"]
+            section = SECTION_COST * price[1] / usage.PRICES["claude-opus-5-5"][1]
+    overview = past("overview", 2) or section * (OVERVIEW_TIMES if known else OVERVIEW_SHARE)
+    return {"section": section, "lesson": lesson or section * (1.5 if known else 1), "overview": overview,
+            "chapters": section * 0.05}, known
+
+
 LOW, HIGH = 0.8, 1.3  # the range shown around an estimate
+TIME_LOW, TIME_HIGH = 0.8, 1.6
+# Seconds per call before there is history, from past Sonnet 5.5 runs. The overview is cheap but not quick.
+SECONDS = {"section": 18, "lesson": 24, "overview": 18, "chapters": 6, "course": 20}
 
 
 @dataclass
 class CostPlan:
-    """What writing the notes will cost, for the CLI to show (and change) before Claude is called."""
+    """What a run will cost and how long it takes: shown to the user, who says yes before any AI call."""
     sections: int  # in the lesson
     todo: int  # to write now; the rest are reused from earlier runs
     model: str
@@ -240,20 +266,67 @@ class CostPlan:
     limit: float  # cost_warn_usd (0 = none)
     vertex: bool
     priced: bool = True  # the model's price is known
+    free: bool = False  # it runs on this computer
+    calls: dict[str, int] = field(default_factory=dict)  # what a yes allows: {"section": 3, "overview": 1}
+    secs_low: float = 0
+    secs_high: float = 0
+    time_from_history: bool = False
+    course_usd: float | None = None
+    id: str = ""  # fingerprint of the work, model and settings; a yes is only good for this
 
     @property
     def over_limit(self) -> bool:
         return bool(self.limit) and (self.low + self.high) / 2 > self.limit
 
+    @property
+    def careful(self) -> bool:
+        """Enter alone isn't enough: over the limit, or nobody knows the price."""
+        return self.over_limit or not self.priced
 
-def cost_plan(n_sections: int, todo: int, cfg: Config) -> CostPlan:
-    calls = todo + (OVERVIEW_SHARE if n_sections > 1 else 0)
-    est = estimate_cost(1, cfg) * calls
+
+def cost_plan(n_sections: int, todo: int, cfg: Config, overview: bool | None = None, chapters: bool = False,
+              course_usd: float | None = None, keys: list[str] | None = None) -> CostPlan:
+    """overview: whether it has to be written too (None: yes, if there is more than one section).
+    course_usd: the cost of a new course summary written along with it."""
+    if overview is None:
+        overview = n_sections > 1
+    calls = {"section": todo, "overview": int(overview), "chapters": int(chapters), "course": int(course_usd is not None)}
+    calls = {k: n for k, n in calls.items() if n}
+    write = "lesson" if n_sections == 1 else "section"  # a single section gets the overview in the same call
+    each, from_history = call_costs(cfg)
+    est = (each[write] * todo * (0.5 if cfg.batch else 1)  # only the sections go in a batch
+           + each["overview"] * overview + each["chapters"] * chapters + (course_usd or 0))
+
+    secs, known = 0.0, True
+    for kind, n in calls.items():
+        if kind == "section" and cfg.batch:
+            continue  # up to a day; said in words
+        call = write if kind == "section" else kind
+        usual = usage.usual_seconds(cfg.jobs_dir, cfg.model, "low" if kind == "chapters" else cfg.effort, call,
+                                    least=3 if kind == "section" else 1)
+        known = known and usual is not None
+        rounds = -(-n // max(1, cfg.max_workers)) if kind == "section" else 1
+        secs += rounds * (usual or SECONDS[call])
+
+    price = usage.price(cfg.model, cfg.prices)
     return CostPlan(
-        sections=n_sections, todo=todo, model=cfg.model, batch=cfg.batch, low=est * LOW, high=est * HIGH,
-        from_history=usage.average_section_cost(cfg.jobs_dir, cfg.model) is not None,
+        sections=n_sections, todo=todo, model=cfg.model, batch=cfg.batch and todo > 0, low=est * LOW, high=est * HIGH,
+        from_history=from_history,
         limit=cfg.cost_warn_usd, vertex=cfg.company == "vertex" and not cfg.batch,
-        priced=usage.price(cfg.model, cfg.prices) is not None)
+        priced=price is not None, free=price is not None and not any(price), calls=calls,
+        course_usd=course_usd, secs_low=secs * TIME_LOW, secs_high=secs * TIME_HIGH, time_from_history=known,
+        # The course summary is left out: it can stop being due while a lesson waits for its yes.
+        id=_key(sorted(keys or []), {k: n for k, n in calls.items() if k != "course"}, cfg.model, cfg.effort, cfg.batch))
+
+
+def with_model(plan: CostPlan, model: str, cfg: Config) -> CostPlan:
+    """The same work with another model, for the menu of models."""
+    other = cfg.model_copy(update={"model": model})
+    course = plan.course_usd
+    if course is not None:
+        now, then = (usage.price(m, cfg.prices) or usage.PRICES["claude-opus-5-5"] for m in (cfg.model, model))
+        course = course * then[1] / now[1] if now[1] else course
+    return cost_plan(plan.sections, plan.todo, other, "overview" in plan.calls, "chapters" in plan.calls, course)
 
 
 def rough_plan(duration: float, cfg: Config) -> CostPlan:
@@ -264,10 +337,12 @@ def rough_plan(duration: float, cfg: Config) -> CostPlan:
 
 
 def write_sections(src: Source, sections: list[dict], frames: list[dict], cfg: Config,
-                   job_dir: Path, confirm=None) -> list[dict]:
-    """One call per section, cached per section by what the call sends (sections/<key>.json):
+                   job_dir: Path, approval: Approval, rewrite: bool = False) -> list[dict]:
+    """Asks for a yes to everything this run has to pay for (the overview and chapters too), then makes
+    one call per section, cached per section by what the call sends (sections/<key>.json):
     when more of a lesson is captured, only the sections whose transcript or frames changed are
-    written again. A lesson with a single section gets its overview in the same call."""
+    written again. A lesson with a single section gets its overview in the same call.
+    rewrite: write them all again. The old ones stay where they are until the yes (see pipeline)."""
     out_dir = job_dir / "sections"
     single = len(sections) == 1
     jobs = []
@@ -286,53 +361,54 @@ def write_sections(src: Source, sections: list[dict], frames: list[dict], cfg: C
     for job in jobs:
         sec, key = job[0], job[4]
         cache = out_dir / f"{key}.json"
-        if cache.exists():
+        if cache.exists() and not rewrite:
             data = read_json(cache)
             data.update(index=sec["index"], start=sec["start"], chapter=sec.get("chapter"))
             results[sec["index"]] = data
         else:
             todo.append(job)
 
+    if cfg.batch and not cfg.is_claude:
+        raise NotesError(f"Half-price batches only work with Claude, not {cfg.model}. Turn off `batch` or pick Claude.")
+
+    def ask_first(missing: list, c: Config) -> bool:
+        """False: a setting was changed at the question, so start over."""
+        if missing:
+            overview, chapters = not single, c.chapters == "topic" and len(sections) > 2
+        else:  # every section is there; is anything else left to pay for?
+            notes = [results[i] for i in sorted(results)]
+            overview = _saved_overview(src, notes, c, job_dir) is None
+            chapters = _wants_topics(notes, c) and _saved_topics(notes, c, job_dir) is None
+        plan = cost_plan(len(sections), len(missing), c, overview, chapters, approval.course_usd, [j[4] for j in missing])
+        if not set(plan.calls) - {"course"}:
+            return True
+        change = approval.ask(plan)
+        if change:
+            cfg.update(change)
+        return not change
+
+    sent = None
+    if todo and cfg.batch:
+        from .batch import sent_before
+
+        sent = sent_before(job_dir, [j[4] for j in todo])  # approved and sent by an earlier run
+    if sent is not None:
+        approval.allow(sent)
+    elif sections and not ask_first(todo, cfg):
+        return write_sections(src, sections, frames, cfg, job_dir, approval, rewrite)
+
     if todo:
         cached = len(sections) - len(todo)
-        plan = cost_plan(len(sections), len(todo), cfg)
-        if confirm is None:
-            if plan.over_limit:
-                log(f"Warning: writing {len(todo)} section(s) will cost about ${plan.low:.2f}–{plan.high:.2f} "
-                    f"(limit cost_warn_usd: ${cfg.cost_warn_usd:g})")
-        else:
-            answer = confirm(plan)
-            if isinstance(answer, dict):  # a different model or batch: the requests (and cache keys) change
-                cfg.update(answer)
-                return write_sections(src, sections, frames, cfg, job_dir, confirm)
-            if not answer:
-                raise NotesError("Stopped before calling Claude"
-                                 + (" (over the cost limit). Raise cost_warn_usd in config.yaml or set it to 0 "
-                                    "to skip this check." if plan.over_limit else ".")
-                                 + " Rerun the same command to make the notes; the work so far is saved.")
         log(f"Writing notes for {len(todo)} section(s) with {cfg.model} "
             + ("as a batch" if cfg.batch else f"({cfg.max_workers} in parallel)")
             + (f"; {cached} unchanged section(s) reused" if cached else ""))
     elif sections:
         log(f"All {len(sections)} section(s) unchanged; reusing their notes")
 
-    if cfg.batch and not cfg.is_claude:
-        raise NotesError(f"Half-price batches only work with Claude, not {cfg.model}. Turn off `batch` or pick Claude.")
     client = None
-    batched: dict[str, BaseModel] = {}
-    if todo and cfg.batch:
-        from .batch import run_batch
 
-        batched = run_batch(job_dir, [(j[4], SYSTEM, j[2], j[3]) for j in todo], cfg)
-        if len(batched) < len(todo):
-            log(f"{len(todo) - len(batched)} section(s) failed in the batch; writing them now at the normal price")
-    if len(batched) < len(todo):
-        client = make_client(cfg)
-
-    def work(job) -> dict:
+    def save(job, notes: BaseModel) -> dict:
         sec, picks, content, schema, key = job
-        notes = batched.get(key) or _call(client, cfg, SYSTEM, content, schema, log_dir=job_dir,
-                                          kind="lesson" if schema is LessonNotes else "section")
         valid = {f["id"]: f for f in picks}
         raw = notes.model_dump()
         data = {k: raw[k] for k in ("title", "notes_markdown", "key_points", "frames")}
@@ -346,6 +422,27 @@ def write_sections(src: Source, sections: list[dict], frames: list[dict], cfg: C
         data.update(index=sec["index"], start=sec["start"], chapter=sec.get("chapter"))
         write_json(out_dir / f"{key}.json", data)
         return data
+
+    def work(job) -> dict:
+        schema = job[3]
+        return save(job, _call(client, cfg, SYSTEM, job[2], schema, log_dir=job_dir, approval=approval,
+                               kind="lesson" if schema is LessonNotes else "section"))
+
+    if todo and cfg.batch:
+        from .batch import run_batch
+
+        batched = run_batch(job_dir, [(j[4], SYSTEM, j[2], j[3]) for j in todo], cfg, approval=approval)
+        for job in todo:  # paid for: saved before anything else is asked
+            if job[4] in batched:
+                results[job[0]["index"]] = save(job, batched[job[4]])
+        todo = [j for j in todo if j[4] not in batched]
+        if todo:
+            log(f"{len(todo)} section(s) failed in the batch; writing them now costs the normal price")
+            approval.forget()  # the new question covers the overview again
+            if not ask_first(todo, cfg.model_copy(update={"batch": False})):
+                return write_sections(src, sections, frames, cfg, job_dir, approval)
+    if todo:
+        client = make_client(cfg)
 
     errors = []
     sign_in: SignInError | None = None
@@ -389,7 +486,7 @@ def _overview_lang(cfg: Config) -> str:
     return f"Write in {cfg.notes_language}." if cfg.notes_language else "Write in the same language as the notes."
 
 
-def write_overview(src: Source, notes: list[dict], cfg: Config, job_dir: Path) -> dict:
+def write_overview(src: Source, notes: list[dict], cfg: Config, job_dir: Path, approval: Approval) -> dict:
     """The summary, takeaways, glossary and questions at the top. Cached until the section notes
     change; a single-section lesson already got it from its section call."""
     cache = job_dir / "overview.json"
@@ -397,6 +494,28 @@ def write_overview(src: Source, notes: list[dict], cfg: Config, job_dir: Path) -
         data = {**notes[0]["overview"], "_key": "lesson"}
         write_json(cache, data)
         return data
+    saved = _saved_overview(src, notes, cfg, job_dir)
+    if saved is not None:
+        return saved
+    system, content, key = _overview_request(src, notes, cfg)
+    with task("Writing summary, takeaways, glossary and review questions") as t:
+        data = _call(make_client(cfg), cfg, system, content, Overview, log_dir=job_dir, kind="overview",
+                     approval=approval).model_dump()
+        t.finish("Wrote summary, takeaways, glossary and review questions")
+    data["_key"] = key
+    write_json(cache, data)
+    return data
+
+
+def _saved_overview(src: Source, notes: list[dict], cfg: Config, job_dir: Path) -> dict | None:
+    if len(notes) == 1 and notes[0].get("overview"):
+        return notes[0]["overview"]
+    cache = job_dir / "overview.json"
+    saved = read_json(cache) if cache.exists() else {}
+    return saved if saved.get("_key") == _overview_request(src, notes, cfg)[2] else None
+
+
+def _overview_request(src: Source, notes: list[dict], cfg: Config) -> tuple[str, list[dict], str]:
     body = "\n\n".join(
         f"## {n['title']} [{fmt_ts(n['start'])}]\n{n['notes_markdown']}\nKey points:\n"
         + "\n".join(f"- {k}" for k in n["key_points"])
@@ -409,17 +528,7 @@ def write_overview(src: Source, notes: list[dict], cfg: Config, job_dir: Path) -
         f"that help the reader remember the material later. {_overview_lang(cfg)}\n\n<notes>\n{body}\n</notes>"}]
     system = ("You write the overview for a set of study notes made from a video. "
               "Base everything on the notes provided; do not add outside facts.")
-    key = _request_key(cfg, system, content, Overview)
-    if cache.exists():
-        cached = read_json(cache)
-        if cached.get("_key") == key:
-            return cached
-    with task("Writing summary, takeaways, glossary and review questions") as t:
-        data = _call(make_client(cfg), cfg, system, content, Overview, log_dir=job_dir, kind="overview").model_dump()
-        t.finish("Wrote summary, takeaways, glossary and review questions")
-    data["_key"] = key
-    write_json(cache, data)
-    return data
+    return system, content, _request_key(cfg, system, content, Overview)
 
 
 # ---------- Chapters ----------
@@ -434,7 +543,21 @@ class ChapterPlans(BaseModel):
     chapters: list[ChapterPlan]
 
 
-def make_chapters(notes: list[dict], cfg: Config, job_dir: Path) -> list[dict]:
+def _wants_topics(notes: list[dict], cfg: Config) -> bool:
+    return cfg.chapters == "topic" and len(notes) > 2
+
+
+def _topics_key(notes: list[dict], cfg: Config) -> str:
+    return _key(cfg.model, [(n["title"], n["key_points"]) for n in notes])
+
+
+def _saved_topics(notes: list[dict], cfg: Config, job_dir: Path) -> list[dict] | None:
+    cache = job_dir / "chapters-topic.json"
+    saved = read_json(cache) if cache.exists() else None
+    return saved["plan"] if isinstance(saved, dict) and saved.get("key") == _topics_key(notes, cfg) else None
+
+
+def make_chapters(notes: list[dict], cfg: Config, job_dir: Path, approval: Approval) -> list[dict]:
     """Group section notes into chapters.
 
     time:  one chapter per section (sections already follow YouTube chapters or fixed time slices).
@@ -442,17 +565,13 @@ def make_chapters(notes: list[dict], cfg: Config, job_dir: Path) -> list[dict]:
     Returns [{"number", "title", "start", "sections": [section notes...]}].
     """
     plan = None
-    if cfg.chapters == "topic" and len(notes) > 2:
-        cache = job_dir / "chapters-topic.json"
-        key = _key(cfg.model, [(n["title"], n["key_points"]) for n in notes])
-        cached = read_json(cache) if cache.exists() else None
-        if isinstance(cached, dict) and cached.get("key") == key:
-            plan = cached["plan"]
-        else:
+    if _wants_topics(notes, cfg):
+        plan = _saved_topics(notes, cfg, job_dir)
+        if plan is None:
             with task("Grouping sections into chapters by topic"):
-                plan = _plan_topics(notes, cfg, job_dir)
+                plan = _plan_topics(notes, cfg, job_dir, approval)
             if plan:
-                write_json(cache, {"key": key, "plan": plan})
+                write_json(job_dir / "chapters-topic.json", {"key": _topics_key(notes, cfg), "plan": plan})
     if not plan:
         plan = [{"title": n["title"], "first_section": i + 1, "last_section": i + 1} for i, n in enumerate(notes)]
 
@@ -463,7 +582,7 @@ def make_chapters(notes: list[dict], cfg: Config, job_dir: Path) -> list[dict]:
     return chapters
 
 
-def _plan_topics(notes: list[dict], cfg: Config, job_dir: Path | None = None) -> list[dict] | None:
+def _plan_topics(notes: list[dict], cfg: Config, job_dir: Path | None, approval: Approval) -> list[dict] | None:
     listing = "\n\n".join(
         f"Section {i + 1} [{fmt_ts(n['start'])}]: {n['title']}\n" + "\n".join(f"- {k}" for k in n["key_points"])
         for i, n in enumerate(notes)
@@ -476,7 +595,8 @@ def _plan_topics(notes: list[dict], cfg: Config, job_dir: Path | None = None) ->
     system = "You organise study notes into book chapters."
     try:
         result = _call(make_client(cfg), cfg.__class__(**{**cfg.__dict__, "effort": "low"}),
-                       system, content, ChapterPlans, max_tokens=4000, log_dir=job_dir, kind="chapters")
+                       system, content, ChapterPlans, max_tokens=4000, log_dir=job_dir, kind="chapters",
+                       approval=approval)
     except NotesError as e:
         log(f"Topic grouping failed ({e}); using one chapter per section")
         return None
