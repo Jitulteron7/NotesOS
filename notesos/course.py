@@ -22,6 +22,7 @@ from pathlib import Path
 from .config import Config
 from .html import write_book
 from .progress import task
+from .share import write_share
 from .util import fmt_ts, log, read_json, slugify, write_json
 
 
@@ -100,6 +101,7 @@ def build_course(course: str, lessons: list[Lesson], cfg: Config, refresh: bool 
     }
     title = overview.get("title") or course
     write_book(out_dir / "index.html", title, parts, chapters, heads, unit="Lesson")
+    write_share(out_dir / "index.html")
     (out_dir / "course.md").write_text(_markdown(title, parts, heads))
     rows = [f"{_tsv(q['question'])}\t{_tsv(q['answer'])}" for q in overview["review_questions"]]
     rows += [f"{_tsv(g['term'])}\t{_tsv(g['definition'])}" for g in overview["glossary"]]

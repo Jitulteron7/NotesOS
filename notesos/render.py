@@ -5,6 +5,8 @@ book:         notes.html as a reader, one chapter at a time
 page:         one scrolling HTML page (notes.html, or notes-onepage.html when book is also chosen)
 chapters-md:  chapters/index.md plus one Markdown file per chapter
 markdown:     nothing extra (notes.md only)
+
+With book or page there is also notes-share.html: notes.html with the pictures inside it, for sending.
 """
 
 from __future__ import annotations
@@ -18,9 +20,17 @@ from markdown.extensions.toc import slugify as _toc_slug
 
 from .html import write_book, write_page
 from .ingest import Source
+from .share import write_share
 from .util import fmt_ts, slugify
 
 FRAME_RE = re.compile(r"\{\{\s*frame:\s*([\w-]+)\s*\}\}")
+
+
+# Times Claude writes in the notes: [2:46], [1:02:46], [49:29, 51:54], and (2:46) at the end of a heading.
+_TIME = r"\d{1,3}:[0-5]\d(?::[0-5]\d)?"
+TIMES_RE = re.compile(rf"\[({_TIME}(?:\s*[,–-]\s*{_TIME})*)\](?![(\[:])")
+HEADING_TIME_RE = re.compile(rf"^(#{{1,6}} .*)\(({_TIME})\)[ \t]*$", re.M)
+CODE_RE = re.compile(r"(^[ \t]*(`{3,}|~{3,}).*?^[ \t]*\2[^\n]*$|`[^`\n]+`)", re.M | re.S)
 
 
 def anchor(text: str) -> str:
@@ -33,6 +43,32 @@ def _link(src: Source, seconds: float) -> str:
     if src.url and "youtube.com" in src.url:
         return f"[{label}]({src.url}&t={int(seconds)}s)"
     return f"`{label}`"
+
+
+def _link_times(src: Source, text: str) -> str:
+    """Make the times in the notes clickable, and write them all the same way ([108:17] → 1:48:17).
+    Code is left alone, and so is anything past the end of the video (not a time in it)."""
+    def one(m: re.Match) -> str:
+        seconds = 0
+        for part in m.group(0).split(":"):
+            seconds = seconds * 60 + int(part)
+        if seconds > src.duration:
+            return m.group(0)
+        link = _link(src, seconds)
+        return link if link.startswith("[") else f"[{fmt_ts(seconds)}]"
+
+    def times(m: re.Match) -> str:
+        linked = re.sub(_TIME, one, m.group(1))
+        return linked if "[" in linked else m.group(0)
+
+    out, pos = [], 0
+    for code in [*CODE_RE.finditer(text), None]:
+        prose = text[pos:code.start() if code else len(text)]
+        out.append(TIMES_RE.sub(times, HEADING_TIME_RE.sub(r"\1[\2]", prose)))
+        if code:
+            out.append(code.group(0))
+            pos = code.end()
+    return "".join(out)
 
 
 def render(src: Source, chapters: list[dict], overview: dict, out_root: Path, formats: list[str]) -> Path:
@@ -58,7 +94,7 @@ def render(src: Source, chapters: list[dict], overview: dict, out_root: Path, fo
     _write_flashcards(overview, out_dir / "flashcards.tsv")
 
     # Remove HTML/chapter outputs from earlier runs that this run doesn't produce.
-    for stale in ("notes.html", "notes-onepage.html"):
+    for stale in ("notes.html", "notes-onepage.html", "notes-share.html"):
         (out_dir / stale).unlink(missing_ok=True)
     if "chapters-md" not in formats:
         shutil.rmtree(out_dir / "chapters", ignore_errors=True)
@@ -71,7 +107,10 @@ def render(src: Source, chapters: list[dict], overview: dict, out_root: Path, fo
         _write_chapter_files(out_dir, title, parts, chapters, heads)
 
     main = out_dir / "notes.html"
-    return main if main.exists() else notes_path
+    if not main.exists():
+        return notes_path
+    write_share(main)
+    return main
 
 
 # ---------- Pieces ----------
@@ -182,7 +221,7 @@ def _place_images(sec: dict, img_dir: Path, src: Source) -> str:
         used.add(f["frame_id"])
         return _image_md(f, img_dir, src)
 
-    body = FRAME_RE.sub(sub, sec["notes_markdown"])
+    body = FRAME_RE.sub(sub, _link_times(src, sec["notes_markdown"]))
     # Chosen frames that Claude forgot to place go at the end of the section.
     leftovers = [f for fid, f in frames.items() if fid not in used]
     if leftovers:

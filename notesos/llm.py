@@ -80,6 +80,16 @@ SCREENSHOT_GUIDE = {
                  "Skip talking heads, title cards, and decorative shots.",
 }
 
+# How freely to keep frames. Sonnet 5.6 follows "it is fine to choose none" to the letter and leaves out
+# useful slides, so it gets its own wording. Other models keep theirs: their saved sections stay valid.
+CHOOSE_FRAMES = "Choose only the ones that add something the text cannot; it is fine to choose none. "
+CHOOSE_FRAMES_BY_MODEL = {
+    "claude-sonnet-5-6":
+        "Keep each of these that shows something the notes cover, even when the notes also describe it in words: "
+        "the reader wants to see what was on screen. When several show the same thing at different stages, "
+        "keep the most complete one. Leave a frame out only if it repeats another or shows nothing useful. ",
+}
+
 SYSTEM = """You turn sections of a video into study notes for someone who wants to remember the material.
 
 Rules:
@@ -127,7 +137,7 @@ def _section_content(src: Source, sec: dict, frames: list[dict], cfg: Config) ->
         content.append({"type": "text", "text":
             f"Below are {len(frames)} frames that stayed on screen during this section. "
             f"{SCREENSHOT_GUIDE.get(cfg.screenshots, SCREENSHOT_GUIDE['important'])} "
-            "Choose only the ones that add something the text cannot; it is fine to choose none. "
+            f"{CHOOSE_FRAMES_BY_MODEL.get(cfg.model, CHOOSE_FRAMES)}"
             "Place each chosen frame in notes_markdown with {{frame:ID}} on its own line, next to the text it supports."})
         for f in frames:
             content.append({"type": "text", "text":

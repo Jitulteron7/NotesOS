@@ -190,6 +190,7 @@ Each video gets a folder named after it (see [Where files go](#where-files-go)):
 - `notes.html` (format `book`): a reader with one chapter per screen, a contents sidebar, Previous/Next (or ← →), and read chapters ticked off.
 - `notes.md`: everything in one file: TL;DR, key takeaways, contents, chapters with screenshots, glossary, review questions. Timestamps link to that moment on YouTube.
 - `images/`: the screenshots used in the notes.
+- `notes-share.html`: the notes with the screenshots inside the file. Send this one on WhatsApp or by email; `notes.html` on its own arrives without pictures. For notes made earlier: `notesos share notes/<folder>`.
 - `flashcards.tsv`: review questions and glossary terms; import into Anki with File → Import.
 
 ### Where files go
