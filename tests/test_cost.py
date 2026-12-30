@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw
 from notesos import llm, usage
 from notesos.chunk import make_sections
 from notesos.config import Config
+from notesos.models import Reply
 from notesos.frames import _collapse_builds
 from notesos.ingest import Source
 
@@ -58,21 +59,10 @@ def _notes(minutes: float, cfg: Config, job: Path) -> dict:
 
 # ---------- Phase 0: usage log ----------
 
-def test_usage_is_logged_and_priced(tmp_path):
-    class Client:
-        class messages:
-            @staticmethod
-            def create(**kw):
-                return SimpleNamespace(
-                    stop_reason="end_turn",
-                    usage=SimpleNamespace(input_tokens=10_000, output_tokens=2_000, cache_read_input_tokens=0,
-                                          cache_creation_input_tokens=0),
-                    content=[SimpleNamespace(type="text", text=json.dumps(
-                        {"title": "t", "tldr": "s", "key_takeaways": [], "glossary": [], "review_questions": []}))])
-
-    c = Config()
-    c.provider = "vertex"
-    llm._call(Client(), c, "sys", [{"type": "text", "text": "hi"}], llm.Overview, log_dir=tmp_path, kind="overview")
+def test_usage_is_logged_and_priced(tmp_path, monkeypatch):
+    overview = llm.Overview(title="t", tldr="s", key_takeaways=[], glossary=[], review_questions=[])
+    monkeypatch.setattr(llm, "ask", lambda *a: Reply(overview, usage={"input_tokens": 10_000, "output_tokens": 2_000}))
+    llm._call(None, Config(), "sys", [{"type": "text", "text": "hi"}], llm.Overview, log_dir=tmp_path, kind="overview")
     rows = usage.read(tmp_path)
     assert len(rows) == 1 and rows[0]["kind"] == "overview"
     assert rows[0]["usd"] == pytest.approx((10_000 * 2 + 2_000 * 10) / 1e6)  # Sonnet 5.5: $2 in / $10 out

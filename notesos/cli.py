@@ -4,13 +4,12 @@ import sys
 from pathlib import Path
 from typing import Annotated, Optional
 
-import anthropic
 import typer
 from typer.core import TyperGroup
 
 from . import progress
 from .config import Chapters, Config, Effort, Screenshots, Style
-from .llm import NotesError
+from .models import NotesError, SignInError
 from .pipeline import run, run_captured
 
 
@@ -62,9 +61,10 @@ ScreenshotsOpt = Annotated[Optional[Screenshots], typer.Option("--screenshots")]
 FormatOpt = Annotated[Optional[str], typer.Option(
     "-f", "--format", help="output layout(s), comma-separated: book, page, markdown, chapters-md (default: book)")]
 ChaptersOpt = Annotated[Optional[Chapters], typer.Option(
-    "--chapters", help="split chapters by time/YouTube chapters, or let Claude group them by topic")]
+    "--chapters", help="split chapters by time/YouTube chapters, or let the AI group them by topic")]
 SectionMinutes = Annotated[Optional[float], typer.Option("--section-minutes")]
-ModelOpt = Annotated[Optional[str], typer.Option("--model", help="Claude model ID (default: claude-sonnet-5-5)")]
+ModelOpt = Annotated[Optional[str], typer.Option("--model", help="model that writes the notes: a Claude model, or company:model such as openai:… or google:… "
+                                        "(default: claude-sonnet-5-5)")]
 EffortOpt = Annotated[Optional[Effort], typer.Option("--effort")]
 NotesLanguage = Annotated[Optional[str], typer.Option(
     "--notes-language", help="write notes in this language, e.g. English")]
@@ -80,7 +80,7 @@ Batch = Annotated[Optional[bool], typer.Option(
                     "(usually under an hour; needs ANTHROPIC_API_KEY or `ant auth login`)")]
 
 
-Yes = Annotated[bool, typer.Option("-y", "--yes", help="don't stop to show the cost before Claude writes the notes")]
+Yes = Annotated[bool, typer.Option("-y", "--yes", help="don't stop to show the cost before the notes are written")]
 
 
 def _confirmer(cfg: Config, yes: bool):
@@ -159,9 +159,8 @@ def _run_each(sources: list[str], cfg: Config, make_notes) -> None:
             progress.log(f"Video {i} of {len(sources)}: {source}")
         try:
             make_notes(source)
-        except anthropic.AuthenticationError:
-            print("✗ Claude didn't accept the API key or sign-in. Run `notesos setup` (or `notesos doctor`), "
-                  "then rerun; finished steps are saved.", file=sys.stderr)
+        except SignInError as e:
+            print(f"✗ {e}", file=sys.stderr)
             raise typer.Exit(2)
         except (NotesError, RuntimeError, FileNotFoundError) as e:
             print(f"✗ {source}: {e}", file=sys.stderr)
@@ -206,9 +205,8 @@ def _shell(config: Path | None) -> None:
         with progress.live():
             try:
                 return run(source, cfg, redo_notes=redo_notes, confirm=_confirmer(cfg, False))
-            except anthropic.AuthenticationError:
-                raise NotesError("Claude didn't accept the API key or sign-in: /setup to fix it, /doctor to "
-                                 "check. Finished steps are saved.") from None
+            except SignInError as e:
+                raise NotesError(f"{e}\n/setup fixes it and /doctor checks it. Finished steps are saved.") from None
 
     sh.main(cfg, make_notes, config)
 
@@ -219,7 +217,7 @@ def cost(
         help="job id (or its folder), or part of a course name; default: all jobs")] = None,
     config: ConfigFile = None,
 ):
-    """What Claude calls have cost so far: per job, or totals for a course or everything."""
+    """What AI calls have cost so far: per job, or totals for a course or everything."""
     cfg = _load(config)
     if not print_costs(cfg, target):
         raise typer.Exit(1 if target else 0)
@@ -250,7 +248,7 @@ def print_costs(cfg: Config, target: str | None = None) -> bool:
                     return ""
             dirs = [d for d in dirs if want and want in course_of(d)]
     if not dirs:
-        print("No Claude usage recorded yet" + (f" for “{target}”" if target else "") + ".")
+        print("No AI usage recorded yet" + (f" for “{target}”" if target else "") + ".")
         return False
     rows_all = []
     for d in dirs:
@@ -260,9 +258,9 @@ def print_costs(cfg: Config, target: str | None = None) -> bool:
             title = read_json(d / "source.json")["title"]
         except (FileNotFoundError, KeyError):
             title = f"course book: {d.name}" if d.parent.name == "_courses" else d.name
-        print(f"{d.name:<20} {usage.summary(rows).removeprefix('Claude: ')}  {title}")
+        print(f"{d.name:<20} {usage.summary(rows).partition(': ')[2]}  {title}")
     if len(dirs) > 1:
-        print(f"{'Total':<20} {usage.summary(rows_all).removeprefix('Claude: ')}")
+        print(f"{'Total':<20} {usage.summary(rows_all).partition(': ')[2]}")
     print("(List prices; Vertex AI bills separately and may differ.)")
     return True
 
@@ -293,8 +291,8 @@ def course(
     try:
         with progress.live():
             build_course(match, courses[match], cfg)
-    except anthropic.AuthenticationError:
-        print("✗ Claude didn't accept the API key or sign-in. Run `notesos setup`.", file=sys.stderr)
+    except SignInError as e:
+        print(f"✗ {e}", file=sys.stderr)
         raise typer.Exit(2)
     except NotesError as e:
         print(f"✗ {e}", file=sys.stderr)
@@ -321,7 +319,7 @@ def serve(
 
 @app.command()
 def setup():
-    """Choose how to reach Claude, the model and where notes go (offered the first time too)."""
+    """Choose the AI company, the model and where notes go (offered the first time too)."""
     from .setup import Setup
 
     if not sys.stdin.isatty():
@@ -340,7 +338,7 @@ def setup():
 def doctor(
     config: ConfigFile = None,
     call: Annotated[bool, typer.Option(
-        "--call", help="also send Claude a tiny test message (well under $0.01; shows the account has credits)")] = False,
+        "--call", help="also send the model a tiny test message (well under $0.01; shows the account has credits)")] = False,
 ):
     """Check that everything NotesOS needs is in place, and say how to fix what isn't."""
     from .config import settings_file

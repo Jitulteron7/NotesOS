@@ -367,9 +367,7 @@ class _Runner:
         self.pool.submit(self._work, job_dir, lesson_cfg, redo)
 
     def _work(self, job_dir: Path, cfg: Config, redo: bool) -> None:
-        import anthropic
-
-        from .llm import NotesError
+        from .models import NotesError
         from .pipeline import run_captured
 
         try:
@@ -377,8 +375,6 @@ class _Runner:
             result = {"state": "done", "error": None, "notes_path": str(path)}
             write_json(job_dir / "status.json", result)  # the course book reads it
             self._update_course(job_dir, cfg)
-        except anthropic.AuthenticationError:
-            result = {"state": "error", "error": "Claude API key missing or invalid.", "notes_path": None}
         except (NotesError, RuntimeError, FileNotFoundError) as e:
             result = {"state": "error", "error": str(e), "notes_path": None}
         except Exception as e:  # keep the server alive; show the problem in the extension

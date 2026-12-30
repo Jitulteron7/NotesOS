@@ -31,7 +31,7 @@ Both write to `jobs/<id>/` (a cache of every step) and `notes/` (the result). Th
 | Frames | `scenes.py`, `frames.py` | Screenshot when the picture changes and settles; keep visuals that stay on screen |
 | Clean up | `crop.py`, `skip.py`, `rank.py`, `ocr.py` | Crop to the slide, drop title cards and repeats, rank by readable text |
 | Sections | `chunk.py` | Split by chapters or every `section_minutes` |
-| Notes | `llm.py`, `batch.py` | One Claude call per section in parallel (or one batch), then an overview call |
+| Notes | `llm.py`, `models.py`, `batch.py` | One model call per section in parallel (or one batch), then an overview call |
 | Render | `render.py`, `html.py` | `notes.md`, the HTML book or page, `flashcards.tsv` |
 
 Around it:
@@ -45,7 +45,8 @@ Around it:
 | `config.py` | Settings from `config.yaml`, overridden by flags |
 | `server.py` | FastAPI capture server for the extension |
 | `course.py` | Course books that join a course's lessons |
-| `usage.py` | Cost of every Claude call, in `jobs/<id>/usage.jsonl` |
+| `models.py` | The AI model: any company Pydantic AI supports. The only file that uses it |
+| `usage.py` | Cost of every AI call, in `jobs/<id>/usage.jsonl` |
 | `util.py` | Small shared helpers (JSON files, logging, subprocess) |
 
 ## Capture server (`notesos/server.py`)

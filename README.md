@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue.svg"></a>
   <a href="https://github.com/Jitulteron7/NotesOS/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Jitulteron7/NotesOS/actions/workflows/ci.yml/badge.svg"></a>
-  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776ab.svg">
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776ab.svg">
   <img alt="Chrome extension, Manifest V3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285f4.svg">
   <img alt="Status: early" src="https://img.shields.io/badge/status-early%20(0.x)-orange.svg">
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg"></a>
@@ -27,7 +27,7 @@
   <a href="#contributing">Contributing</a>
 </p>
 
-> **Status:** early (0.x). It works day to day, but flags and settings may still change. Notes are written by Claude, so you need an Anthropic API key or Claude on Google Cloud Vertex AI.
+> **Status:** early (0.x). It works day to day, but flags and settings may still change. Notes are written by Claude by default, so you need an Anthropic API key or Claude on Google Cloud Vertex AI. [Other companies' models](#other-ai-models) work too, but only Claude has been tested on real videos.
 >
 > **Personal study only.** Downloading from YouTube is against YouTube's terms of service, and course sites have their own terms. Don't share notes or screenshots made from paid courses. See [PRIVACY.md](PRIVACY.md) for what is sent where.
 
@@ -50,9 +50,10 @@ Want to see a whole result before installing anything? The [sample notes](docs/d
 - **Several formats.** A book-style HTML reader, one scrolling page, Markdown, a Markdown file per chapter, and `flashcards.tsv` for Anki.
 - **Course books.** Finished lessons of a course are merged into one book with a combined overview, glossary and questions.
 - **Note settings in the browser.** Style, format, language, model and more, set once in the extension's options.
-- **Private by design.** The server listens only on your machine and needs a token. Whisper runs locally. The only outside service called is the Claude API you configure ([PRIVACY.md](PRIVACY.md)).
+- **Private by design.** The server listens only on your machine and needs a token. Whisper runs locally. The only outside service called is the AI model you configure ([PRIVACY.md](PRIVACY.md)).
 - **Costs stay visible.** Every Claude call is logged with its price, and batch mode halves the bill for videos you don't need right away.
-- **Anthropic or Vertex AI**, and a **Docker image** for the CLI and the capture server.
+- **Your choice of AI.** Claude through Anthropic or Vertex AI, or [another company's model](#other-ai-models): ChatGPT, Gemini, Amazon Bedrock, OpenRouter, Ollama and more.
+- A **Docker image** for the CLI and the capture server.
 
 ## Quick start
 
@@ -113,7 +114,7 @@ Every step saves its result, so a run that stops picks up where it left off. [Ho
 
 `notesos setup` runs at the end of the install, and is also offered the first time you run `notesos` in a terminal. It asks four things and saves them in `~/.notesos/config.yaml`:
 
-1. **How to reach Claude.** Paste an Anthropic API key (create one at https://platform.claude.com/settings/keys; it's kept in your Mac's Keychain, never shown), sign in in the browser with `ant auth login` (no key to copy; setup offers to install `ant` with Homebrew), or use Google Vertex AI (project, region, and a service-account file or your `gcloud` login). An `ANTHROPIC_API_KEY` already in your environment is found and can be kept; it wins over the saved key while it's set. If you also use Claude Code and pick the browser sign-in: when Claude Code warns that its own login is ending, run `/login` there first, or it may switch to this sign-in and bill your Console organization.
+1. **Which AI, and how to reach it.** For Claude, paste an Anthropic API key (create one at https://platform.claude.com/settings/keys; it's kept in your Mac's Keychain, never shown), sign in in the browser with `ant auth login` (no key to copy; setup offers to install `ant` with Homebrew), or use Google Vertex AI (project, region, and a service-account file or your `gcloud` login). An `ANTHROPIC_API_KEY` already in your environment is found and can be kept; it wins over the saved key while it's set. If you also use Claude Code and pick the browser sign-in: when Claude Code warns that its own login is ending, run `/login` there first, or it may switch to this sign-in and bill your Console organization.
 2. **Which model**, with what an hour of video costs on each. Opus is the default.
 3. **Where notes go**: next to each video, one folder (`~/Documents/NotesOS`), or a folder you choose.
 4. **ffmpeg** (needed) and **tesseract** (optional; better screenshot picks), offering `brew install` for missing ones.
@@ -130,6 +131,23 @@ It checks the sign-in and that the model is available to your account for free (
 ```
 
 A `config.yaml` in the folder you run `notesos` from (like this repo's) is used instead of `~/.notesos/config.yaml`; see `config.example.yaml` for every setting.
+
+### Other AI models
+
+Set `model` to `company:model` in `config.yaml`, or pass it with `--model`. `notesos setup` can also ask for the key and test the model.
+
+| `model` | Needs |
+|---|---|
+| `claude-sonnet-5-5` (default) | Claude, through `provider: anthropic` or `vertex` |
+| `openai:<model>` | `OPENAI_API_KEY` |
+| `gemini:<model>` | `GOOGLE_API_KEY` |
+| `vertex:<gemini model>` | the same Google Cloud settings as Claude on Vertex AI |
+| `bedrock:<model>` | your AWS sign-in and `AWS_DEFAULT_REGION` |
+| `openrouter:<model>` | `OPENROUTER_API_KEY` |
+| `ollama:<model>` | [Ollama](https://ollama.com) running on this computer; free |
+| `openai:<model>` with `api_base: <address>` | any service that copies OpenAI's API |
+
+[Pydantic AI](https://pydantic.dev/docs/ai/models/overview/) makes the calls, so other companies it supports work the same way (some need an extra library; the error says which). The model has to read images and follow a fixed answer format. Check one with `notesos doctor --call`, then try a short video before a long one: notes quality differs a lot between models. Batch mode is only for Claude.
 
 ### With Docker
 
@@ -284,7 +302,7 @@ Every step saves its result in `jobs/<video-id>/`. If a run stops, run the same 
 
 ## What it costs
 
-Every Claude call is logged with its tokens and price in `jobs/<id>/usage.jsonl`. Each run ends with a line like `Claude: 3 calls · 41k in / 9k out · ≈ $0.35`, and the extension popup shows each lesson's cost.
+Every AI call is logged with its tokens and price in `jobs/<id>/usage.jsonl`. Each run ends with a line like `Claude: 3 calls · 41k in / 9k out · ≈ $0.35`, and the extension popup shows each lesson's cost.
 
 ```bash
 .venv/bin/notesos cost                      # every job, plus the total
@@ -292,7 +310,7 @@ Every Claude call is logged with its tokens and price in `jobs/<id>/usage.jsonl`
 .venv/bin/notesos cost "machine learning"   # one course (its lessons and course book)
 ```
 
-Prices are Anthropic's list prices; Vertex AI bills separately and may differ. Set `prices:` in config.yaml for other rates. In a terminal, the CLI shows what the notes will cost before Claude writes them (a rough figure from the video's length before a download, then the exact number of sections once the transcript is ready) and waits:
+Claude prices are Anthropic's list prices; Vertex AI bills separately and may differ. Other companies' prices come from the list that ships with Pydantic AI. Set `prices:` in config.yaml for other rates. In a terminal, the CLI shows what the notes will cost before Claude writes them (a rough figure from the video's length before a download, then the exact number of sections once the transcript is ready) and waits:
 
 ```
   10 sections to write · 3 already done

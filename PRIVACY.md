@@ -1,6 +1,6 @@
 # Privacy
 
-Notes OS has no servers of its own and collects nothing about you. It runs on your computer (or a server you run), and the only outside service it calls is the Claude API you configure.
+Notes OS has no servers of its own and collects nothing about you. It runs on your computer (or a server you run), and the only outside service it calls is the AI model you configure.
 
 ## What stays on your machine
 
@@ -10,9 +10,9 @@ Notes OS has no servers of its own and collects nothing about you. It runs on yo
 - Note defaults you set in the extension's options, in `~/.notesos/note-settings.json` on the machine running the server. They are not stored in Chrome sync.
 - Text read from screenshots with tesseract.
 
-## What is sent to Claude
+## What is sent to the AI model
 
-To write notes, each section's transcript and the chosen screenshots go to Anthropic's API, or to Google Cloud Vertex AI if you set `provider: vertex`. Their terms and data policies apply: [Anthropic](https://www.anthropic.com/legal/privacy), [Google Cloud](https://cloud.google.com/terms/cloud-privacy-notice).
+To write notes, each section's transcript and the chosen screenshots go to Anthropic's API, or to Google Cloud Vertex AI if you set `provider: vertex`. If you set `model` to another company's model (for example `openai:...`), they go to that company instead; with `ollama:...` they stay on your computer. Their terms and data policies apply: [Anthropic](https://www.anthropic.com/legal/privacy), [Google Cloud](https://cloud.google.com/terms/cloud-privacy-notice).
 
 ## What the Chrome extension does
 

@@ -1,4 +1,4 @@
-"""Claude calls: one per section (run in parallel), then one merge call."""
+"""Model calls: one per section (run in parallel), then one merge call."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from .config import Config
 from .frames import frames_for
 from .ingest import Source
 from . import usage
+from .models import NotesError, SignInError, ask, connect
 from .progress import task
 from .util import fmt_ts, log, read_json, write_json
 
@@ -145,34 +146,13 @@ def _section_content(src: Source, sec: dict, frames: list[dict], cfg: Config) ->
 
 # ---------- Calls ----------
 
-class NotesError(RuntimeError):
-    pass
-
-
 def make_client(cfg: Config):
-    if cfg.provider == "vertex":
-        from anthropic import AnthropicVertex
-
-        credentials = None
-        if cfg.vertex_credentials:
-            from google.oauth2 import service_account
-
-            credentials = service_account.Credentials.from_service_account_file(
-                str(Path(cfg.vertex_credentials).expanduser()),
-                scopes=["https://www.googleapis.com/auth/cloud-platform"],
-            )
-            project = cfg.vertex_project or credentials.project_id
-        else:
-            project = cfg.vertex_project
-        return AnthropicVertex(project_id=project, region=cfg.vertex_region, credentials=credentials, max_retries=4)
-    if cfg.provider != "anthropic":
-        raise ValueError(f"Unknown provider: {cfg.provider} (use anthropic or vertex)")
-    from .keys import anthropic_client
-
-    return anthropic_client(max_retries=4)
+    """What _call needs to reach the model; raises NotesError if its library or key is missing."""
+    return connect(cfg)
 
 
 def _params(cfg: Config, system: str, content: list[dict], model: type[BaseModel], max_tokens: int) -> dict:
+    """One request of a Claude batch (batch.py)."""
     return dict(
         model=cfg.model,
         max_tokens=max_tokens,
@@ -201,19 +181,13 @@ def _call(client, cfg: Config, system: str, content: list[dict], model: type[Bas
     Every response's token usage (retries included) goes to log_dir/usage.jsonl."""
     last_err = None
     for attempt in range(2):
-        kwargs = _params(cfg, system, content, model, max_tokens)
-        if cfg.provider == "anthropic":
-            # If a safety classifier declines, the API retries on a fallback model in the same call.
-            # (Not available on Vertex AI.)
-            resp = client.beta.messages.create(**kwargs, betas=["server-side-fallback-2026-07-01"], fallbacks="default")
-        else:
-            resp = client.messages.create(**kwargs)
-        if getattr(resp, "usage", None) is not None:
-            usage.record(log_dir, kind, cfg.model, resp.usage, cfg.prices)
-        result, last_err = _parse(resp, model)
-        if result is not None:
-            return result
-        if resp.stop_reason == "max_tokens":
+        reply = ask(client, cfg, system, content, model, max_tokens)
+        if reply.usage is not None:
+            usage.record(log_dir, kind, cfg.model, reply.usage, cfg.prices)
+        if reply.result is not None:
+            return reply.result
+        last_err = reply.error
+        if reply.cut_off:
             max_tokens *= 2
     raise NotesError(f"Could not get valid notes after retrying: {last_err}")
 
@@ -234,8 +208,8 @@ SECTION_COST = 0.25  # $ per section call on Opus 5.5 (~8 frames), before there 
 def estimate_cost(n_calls: int, cfg: Config) -> float:
     per_call = usage.average_section_cost(cfg.jobs_dir, cfg.model)
     if per_call is None:  # scale the Opus 5.5 figure by this model's output price
-        price = cfg.prices.get(cfg.model) or usage.PRICES.get(cfg.model) or usage.PRICES["claude-opus-5-5"]
-        per_call = SECTION_COST * float(price[1]) / usage.PRICES["claude-opus-5-5"][1]
+        price = usage.price(cfg.model, cfg.prices) or usage.PRICES["claude-opus-5-5"]
+        per_call = SECTION_COST * price[1] / usage.PRICES["claude-opus-5-5"][1]
     return n_calls * per_call * (0.5 if cfg.batch else 1)
 
 
@@ -255,6 +229,7 @@ class CostPlan:
     from_history: bool  # estimate from your own past calls with this model, not a list-price guess
     limit: float  # cost_warn_usd (0 = none)
     vertex: bool
+    priced: bool = True  # the model's price is known
 
     @property
     def over_limit(self) -> bool:
@@ -267,7 +242,8 @@ def cost_plan(n_sections: int, todo: int, cfg: Config) -> CostPlan:
     return CostPlan(
         sections=n_sections, todo=todo, model=cfg.model, batch=cfg.batch, low=est * LOW, high=est * HIGH,
         from_history=usage.average_section_cost(cfg.jobs_dir, cfg.model) is not None,
-        limit=cfg.cost_warn_usd, vertex=cfg.provider == "vertex" and not cfg.batch)
+        limit=cfg.cost_warn_usd, vertex=cfg.company == "vertex" and not cfg.batch,
+        priced=usage.price(cfg.model, cfg.prices) is not None)
 
 
 def rough_plan(duration: float, cfg: Config) -> CostPlan:
@@ -330,6 +306,8 @@ def write_sections(src: Source, sections: list[dict], frames: list[dict], cfg: C
     elif sections:
         log(f"All {len(sections)} section(s) unchanged; reusing their notes")
 
+    if cfg.batch and not cfg.is_claude:
+        raise NotesError(f"Half-price batches only work with Claude, not {cfg.model}. Turn off `batch` or pick Claude.")
     client = None
     batched: dict[str, BaseModel] = {}
     if todo and cfg.batch:
@@ -360,6 +338,7 @@ def write_sections(src: Source, sections: list[dict], frames: list[dict], cfg: C
         return data
 
     errors = []
+    sign_in: SignInError | None = None
     if todo:
         with task("Writing notes", total=len(todo)) as bar:
             pool = ThreadPoolExecutor(max_workers=cfg.max_workers)
@@ -371,6 +350,7 @@ def write_sections(src: Source, sections: list[dict], frames: list[dict], cfg: C
                         results[sec["index"]] = fut.result()
                         bar.advance(note=f"section {sec['index'] + 1}/{len(sections)} done")
                     except Exception as e:  # keep going; finished sections are cached
+                        sign_in = e if isinstance(e, SignInError) else sign_in
                         errors.append(f"section {sec['index'] + 1}: {e}")
                         bar.advance()
             except KeyboardInterrupt:
@@ -378,14 +358,13 @@ def write_sections(src: Source, sections: list[dict], frames: list[dict], cfg: C
                 running = sum(1 for f in futures if f.running())
                 pool.shutdown(wait=False, cancel_futures=True)
                 if running:
-                    log(f"Stopping: saving the {running} section(s) Claude is already writing (Ctrl-C again to quit now)")
+                    log(f"Stopping: saving the {running} section(s) already being written (Ctrl-C again to quit now)")
                 raise
             pool.shutdown()
             bar.finish(f"Wrote notes for {len(todo) - len(errors)} section(s)")
 
-    if errors and all("authentication" in e.lower() for e in errors):
-        raise NotesError("No valid Claude API key. Set ANTHROPIC_API_KEY and rerun; "
-                         "the download, transcript and frames are already saved.")
+    if sign_in:
+        raise SignInError(f"{sign_in}\nRun `notesos setup` to fix it, then rerun; finished steps are saved.")
     if errors:
         raise NotesError("Some sections failed (finished ones are saved; rerun to retry):\n  " + "\n  ".join(errors))
     # Drop notes of sections that no longer exist (the lesson was split differently).

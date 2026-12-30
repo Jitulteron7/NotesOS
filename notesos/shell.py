@@ -34,7 +34,7 @@ class Command:
 
 COMMANDS = [
     Command("help", "", "this list"),
-    Command("model", "[name]", "which Claude model writes the notes (with prices)"),
+    Command("model", "[name]", "which model writes the notes (with prices); company:model for others"),
     Command("style", "[study|summary|cheatsheet]", "kind of notes"),
     Command("language", "[name|auto]", "write the notes in this language"),
     Command("batch", "", "turn half-price batch mode on or off"),
@@ -43,8 +43,8 @@ COMMANDS = [
     Command("history", "", "videos you've made notes for"),
     Command("open", "[number]", "open the last notes (or one from /history)"),
     Command("redo", "<number>", "write the notes for a /history video again"),
-    Command("cost", "", "what Claude has cost so far"),
-    Command("setup", "", "how to reach Claude, model, where notes go (saved)"),
+    Command("cost", "", "what the AI has cost so far"),
+    Command("setup", "", "AI company, model, where notes go (saved)"),
     Command("doctor", "", "check that everything is in place"),
     Command("clear", "", "clear the screen"),
     Command("exit", "", "quit (or Ctrl-D)"),
@@ -232,11 +232,13 @@ class Shell:
         self.set(youtube_login=arg)
 
     def cmd_settings(self, arg: str) -> None:
+        from .models import company_name
+
         c = self.cfg
         where = (str(c.output_dir) if c.output_dir else "next to the video file; for a link, " + str(Path.cwd()))
         rows = [
             ("Model", f"{c.model} · effort {c.effort}" + (" · batch (half price)" if c.batch else "")),
-            ("Claude via", "Vertex AI" if c.provider == "vertex" else "Anthropic API"),
+            ("Served by", {"vertex": "Vertex AI", "anthropic": "Anthropic API"}.get(c.company) or company_name(c)),
             ("Notes", f"{c.style} · {c.notes_language or 'video’s language'} · {', '.join(c.format)}"),
             ("Screenshots", c.screenshots),
             ("Notes go to", where),
