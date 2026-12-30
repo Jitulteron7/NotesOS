@@ -33,6 +33,10 @@
 
 ## See it in action
 
+https://github.com/user-attachments/assets/da7de50c-86b2-4d9c-b290-ea37ad3024eb
+
+*The demo (1:22, with sound): notes from the command line, then from the Chrome extension. Slow parts are sped up, and the voice is AI-generated. It was recorded before the extension started asking "Make the notes?", with the cost, at the end of a lesson. Example video: "The Secret to Reliable AI Agents: System Design Principles" by [Soheib Kiani](https://www.youtube.com/watch?v=dQymWAUhCWQ).*
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/reader-dark.png">
   <img src="docs/assets/screenshots/reader-light.png" alt="The Notes OS book reader: a contents sidebar on the left and one chapter, with its screenshot, on the right" width="100%">
