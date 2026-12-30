@@ -302,6 +302,27 @@ def course(
 
 
 @app.command()
+def share(
+    notes: Annotated[list[Path], typer.Argument(metavar="FOLDER...", help="notes folder(s), or the .html file in one")],
+):
+    """Make one file with the screenshots inside, to send on WhatsApp or by email. New notes get it already."""
+    from .share import find_page, write_share
+
+    failed = False
+    for target in notes:
+        page = find_page(target)
+        if page is None:
+            print(f"✗ {target}: no notes.html (or course index.html) there", file=sys.stderr)
+            failed = True
+            continue
+        out, missing = write_share(page)
+        print(f"{out} ({out.stat().st_size / 1e6:.1f} MB)"
+              + (f" — {missing} picture(s) not found" if missing else ""))
+    if failed:
+        raise typer.Exit(1)
+
+
+@app.command()
 def serve(
     config: ConfigFile = None,
     port: Annotated[Optional[int], typer.Option("-p", "--port", help="port to listen on (default: 8765)")] = None,

@@ -23,6 +23,7 @@ With nothing after it, in a terminal, `notesos` opens the [interactive prompt](#
 | `notesos finish JOB...` | Rebuild notes for a lesson captured in the browser (`cap-...` or its folder in `jobs/`). |
 | `notesos serve` | Capture server for the Chrome extension (default `127.0.0.1:8765`). |
 | `notesos course [NAME]` | List courses, or build one course book from finished lessons. |
+| `notesos share FOLDER...` | Make one HTML file with the screenshots inside, for sending. New notes get it already. |
 | `notesos cost [TARGET]` | What Claude calls have cost: one job, one course, or everything. |
 | `notesos setup` | Choose how to reach Claude, the model, and where notes go. |
 | `notesos doctor` | Check that ffmpeg, yt-dlp, Claude and the rest are in place. |
