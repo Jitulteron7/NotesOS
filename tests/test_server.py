@@ -6,6 +6,7 @@ import io
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -45,7 +46,7 @@ def _session(client) -> str:
 
 def test_token_required(env):
     client, _ = env
-    assert client.get("/health").json() == {"ok": True, "app": "notesos", "authorized": False}
+    assert client.get("/health").json() == {"ok": True, "app": "notesos", "authorized": False, "asks_first": True}
     assert client.get("/health", headers=H).json()["authorized"] is True
     assert client.get("/sessions").status_code == 401
     assert client.get("/sessions", headers={"X-Notesos-Token": "wrong"}).status_code == 401
@@ -123,16 +124,16 @@ def test_finish_runs_in_background(env, monkeypatch):
     lesson.mkdir(parents=True)
     (lesson / "notes.html").write_text("<p>notes</p>")
 
-    def fake_run(job_dir, cfg, redo_notes=False):
+    def fake_run(job_dir, cfg, redo_notes=False, **_):
         time.sleep(0.2)
         return lesson / "notes.html"
 
     monkeypatch.setattr(pipeline, "run_captured", fake_run)
     r = client.post(f"/sessions/{job}/finish", headers=H)
-    assert r.status_code == 202 and r.json()["state"] == "working"
+    assert r.status_code == 202 and r.json()["state"] == "preparing"
     for _ in range(50):
         st = client.get(f"/sessions/{job}", headers=H).json()
-        if st["state"] != "working":
+        if st["state"] not in ("preparing", "working"):
             break
         time.sleep(0.05)
     assert st["state"] == "done", st
@@ -144,14 +145,14 @@ def test_finish_error_is_reported(env, monkeypatch):
     client, _ = env
     job = _session(client)
 
-    def boom(job_dir, cfg, redo_notes=False):
+    def boom(job_dir, cfg, redo_notes=False, **_):
         raise RuntimeError("No captions were captured for this lesson")
 
     monkeypatch.setattr(pipeline, "run_captured", boom)
     client.post(f"/sessions/{job}/finish", headers=H)
     for _ in range(50):
         st = client.get(f"/sessions/{job}", headers=H).json()
-        if st["state"] != "working":
+        if st["state"] not in ("preparing", "working"):
             break
         time.sleep(0.05)
     assert st["state"] == "error" and "No captions" in st["error"]
@@ -212,8 +213,9 @@ def test_cost_shown_and_course_refresh_runs_in_background(env, monkeypatch):
     assert client.get(f"/sessions/{job}", headers=H).json()["cost_usd"] == pytest.approx(0.3)
 
     calls = []
-    monkeypatch.setattr(course, "find_lessons", lambda cfg: {"Course X": ["l1", "l2"]})
-    monkeypatch.setattr(course, "build_course", lambda name, lessons, cfg, refresh=True: calls.append(refresh))
+    monkeypatch.setattr(course, "find_lessons", lambda cfg: {"Course X": [SimpleNamespace(job_dir=Path("l1")), SimpleNamespace(job_dir=Path("l2"))]})
+    monkeypatch.setattr(course, "build_course", lambda name, lessons, cfg, refresh=True, approval=None: calls.append(refresh))
+    monkeypatch.setattr(course, "overview_plan", lambda name, lessons, cfg: None)  # up to date: nothing to pay
     assert client.post(f"/sessions/{job}/course", headers=H).status_code == 202
     for _ in range(50):
         if calls:
@@ -287,7 +289,7 @@ def test_finish_copies_note_settings_onto_the_lesson(env, tmp_path, monkeypatch)
     client.put("/settings", headers=H, json={"style": "cheatsheet", "crop": "off"})
     seen = {}
 
-    def fake_run(job_dir, lesson_cfg, redo_notes=False):
+    def fake_run(job_dir, lesson_cfg, redo_notes=False, **_):
         seen.update(style=lesson_cfg.style, crop=lesson_cfg.crop, redo=redo_notes,
                     output=lesson_cfg.output_dir)
         lesson = cfg.output_dir / "course-x" / "lesson-1"
@@ -314,7 +316,7 @@ def test_finish_without_overrides_uses_the_server_config(env, monkeypatch):
     job = _session(client)
     seen = {}
 
-    def fake_run(job_dir, lesson_cfg, redo_notes=False):
+    def fake_run(job_dir, lesson_cfg, redo_notes=False, **_):
         seen.update(style=lesson_cfg.style, redo=redo_notes)
         return cfg.output_dir / "missing.html"
 
@@ -335,9 +337,10 @@ def test_course_refresh_uses_the_lessons_settings(env, monkeypatch):
     job = _session(client)
     (cfg.jobs_dir / job / "settings.json").write_text(json.dumps({"style": "summary", "notes_language": "English"}))
     seen = {}
-    monkeypatch.setattr(course, "find_lessons", lambda c: {"Course X": ["l1", "l2"]})
+    monkeypatch.setattr(course, "find_lessons", lambda c: {"Course X": [SimpleNamespace(job_dir=Path("l1")), SimpleNamespace(job_dir=Path("l2"))]})
     monkeypatch.setattr(course, "build_course",
-                        lambda name, lessons, c, refresh=True: seen.update(style=c.style, lang=c.notes_language, refresh=refresh))
+                        lambda name, lessons, c, refresh=True, approval=None: seen.update(style=c.style, lang=c.notes_language, refresh=refresh))
+    monkeypatch.setattr(course, "overview_plan", lambda name, lessons, cfg: None)
     assert client.post(f"/sessions/{job}/course", headers=H).status_code == 202
     for _ in range(50):
         if seen:

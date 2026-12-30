@@ -43,11 +43,34 @@ export function baseUrl(server) {
   return (server || DEFAULTS.server).replace(/\/+$/, "");
 }
 
-/** Server health: { state: "ok" | "offline" | "token", message } */
+const OLD_SERVER = "This Notes OS is too old for the extension: it would make notes without asking. Run: notesos update";
+
+/** Ask the server to get a lesson ready and work out its cost (free). Notes are made after approve(). */
+export async function prepare(jobId, redo = false) {
+  const h = await api("/health");
+  if (!h.asks_first) throw new ApiError("old", OLD_SERVER);
+  return api(`/sessions/${jobId}/finish${redo ? "?redo=true" : ""}`, { method: "POST" });
+}
+
+/** The user's yes to the estimate they were shown. */
+export function approve(jobId, id) {
+  return api(`/sessions/${jobId}/approve`, { method: "POST", json: { id } });
+}
+
+/** Lessons waiting for a yes, and the number of them on the toolbar icon. */
+export async function waitingLessons() {
+  const list = (await api("/sessions")).filter((s) => s.state === "waiting" && s.estimate);
+  await chrome.action.setBadgeText({ text: list.length ? String(list.length) : "" });
+  await chrome.action.setBadgeBackgroundColor({ color: "#2563eb" });
+  return list;
+}
+
+/** Server health: { state: "ok" | "offline" | "token" | "old", message } */
 export async function checkServer() {
   try {
     const h = await api("/health");
     if (h.app !== "notesos") return { state: "offline", message: "Something else is running at that address." };
+    if (h.authorized && !h.asks_first) return { state: "old", message: OLD_SERVER };
     return h.authorized
       ? { state: "ok", message: "Connected to Notes OS" }
       : { state: "token", message: "Connected, but the token is wrong or missing." };

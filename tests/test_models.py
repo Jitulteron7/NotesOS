@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from conftest import allowed, yes
 from notesos import keys, llm, models, setup, usage
 from notesos.config import Config
 
@@ -85,7 +86,7 @@ def _openai(api, **kw):
 
 
 def _call(cfg, tmp_path=None):
-    return llm._call(llm.make_client(cfg), cfg, llm.SYSTEM, CONTENT, llm.SectionNotes, log_dir=tmp_path)
+    return llm._call(llm.make_client(cfg), cfg, llm.SYSTEM, CONTENT, llm.SectionNotes, log_dir=tmp_path, approval=allowed(call=1))
 
 
 def test_claude_gets_the_same_request_as_a_batch(api, tmp_path):
@@ -125,7 +126,7 @@ def test_sections_in_parallel(api):
     cfg = _openai(api)
     client = llm.make_client(cfg)
     with ThreadPoolExecutor(4) as pool:
-        got = list(pool.map(lambda _: llm._call(client, cfg, "s", CONTENT, llm.SectionNotes).title, range(12)))
+        got = list(pool.map(lambda _: llm._call(client, cfg, "s", CONTENT, llm.SectionNotes, approval=allowed(call=1)).title, range(12)))
     assert got == ["T"] * 12 and len(api.got) == 12
 
 
@@ -162,7 +163,7 @@ def test_a_model_that_cannot_see_is_refused_before_paying(api):
 
     blind = TestModel(profile={"supports_image_input": False})
     with pytest.raises(models.NotesError, match="can't read images"):
-        llm._call(lambda: blind, _openai(api), "s", CONTENT, llm.SectionNotes)
+        llm._call(lambda: blind, _openai(api), "s", CONTENT, llm.SectionNotes, approval=allowed(call=1))
 
 
 def test_model_names():
@@ -213,7 +214,7 @@ def test_batches_are_for_claude(tmp_path, monkeypatch):
     src = Source(job_id="v", title="V", video_path=None, duration=60)
     section = {"index": 0, "start": 0, "end": 60, "segments": [{"start": 0, "end": 1, "text": "hi"}]}
     with pytest.raises(models.NotesError, match="only work with Claude"):
-        llm.write_sections(src, [section], [], cfg, tmp_path)
+        llm.write_sections(src, [section], [], cfg, tmp_path, yes())
 
 
 def test_setup_with_another_company(tmp_path, monkeypatch, _no_saved_key):

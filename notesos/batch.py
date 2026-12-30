@@ -18,6 +18,7 @@ import anthropic
 from pydantic import BaseModel
 
 from . import usage
+from .approval import Approval, check
 from .config import Config
 from .progress import task
 from .util import log, read_json, write_json
@@ -42,10 +43,19 @@ def make_batch_client():
     return client
 
 
+def sent_before(job_dir: Path, ids: list[str]) -> dict[str, int] | None:
+    """If exactly these sections were already sent as a batch: what else its yes covered (the overview)."""
+    path = job_dir / STATE
+    state = read_json(path) if path.exists() else {}
+    if sorted(state.get("ids", [])) != sorted(ids):
+        return None
+    return state.get("approved", {"overview": 1, "chapters": 1})  # sent by a version that didn't note it
+
+
 def run_batch(job_dir: Path, requests: list[tuple[str, str, list[dict], type[BaseModel]]], cfg: Config,
-              client=None, sleep=time.sleep) -> dict[str, BaseModel]:
+              client=None, sleep=time.sleep, approval: Approval | None = None) -> dict[str, BaseModel]:
     """requests: (custom_id, system, content, schema). Returns {custom_id: parsed reply} for the ones
-    that succeeded; waits for the batch to finish."""
+    that succeeded; waits for the batch to finish. Sending one needs `approval`; picking one up again doesn't."""
     from .llm import NotesError, _params, _parse
 
     client = client or make_batch_client()
@@ -56,6 +66,7 @@ def run_batch(job_dir: Path, requests: list[tuple[str, str, list[dict], type[Bas
         batch_id = state["id"]
         log(f"Resuming batch {batch_id} ({len(schemas)} section(s))")
     else:
+        check(approval, "section", len(requests))
         try:
             batch = client.messages.batches.create(requests=[
                 {"custom_id": cid, "params": _params(cfg, system, content, schema, 16000)}
@@ -65,7 +76,7 @@ def run_batch(job_dir: Path, requests: list[tuple[str, str, list[dict], type[Bas
             # TypeError: the SDK found no API key or login at all
             raise RuntimeError(NO_KEY) from e
         batch_id = batch.id
-        write_json(state_file, {"id": batch_id, "ids": sorted(schemas)})
+        write_json(state_file, {"id": batch_id, "ids": sorted(schemas), "approved": approval.left()})
         log(f"Sent {len(schemas)} section(s) as batch {batch_id} at half price. Most batches finish within "
             "an hour (at most 24 h); you can stop with Ctrl-C and run the same command again later.")
 

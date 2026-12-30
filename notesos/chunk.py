@@ -7,7 +7,7 @@ from .ingest import Source
 
 # A section is {"index", "start", "end", "chapter", "segments"}
 
-MIN_TAIL = 120  # seconds; a shorter last section joins the one before it
+MIN_TAIL = 120  # seconds; a shorter section joins the one before it (see make_sections)
 MAX_HOURS = 24
 
 
@@ -32,12 +32,17 @@ def make_sections(src: Source, segments: list[dict], cfg: Config) -> list[dict]:
             continue
         sections.append({"start": start, "end": end, "chapter": chapter, "segments": segs})
 
-    # Fold short trailing sections (under 2 minutes of transcript) into the previous one.
+    # Join a short section (under 2 minutes of transcript) to the one before it, until that one is a full
+    # section long: a video with only short chapters gets several sections, not one. A short last section
+    # always joins.
     merged: list[dict] = []
-    for sec in sections:
-        if merged and (min(sec["end"], sec["segments"][-1]["end"]) - sec["start"]) < MIN_TAIL:
+    for i, sec in enumerate(sections):
+        short = min(sec["end"], sec["segments"][-1]["end"]) - sec["start"] < MIN_TAIL
+        if merged and short and (i == len(sections) - 1 or sec["start"] - merged[-1]["start"] < length):
             merged[-1]["end"] = sec["end"]
             merged[-1]["segments"] += sec["segments"]
+            if sec["chapter"]:
+                merged[-1]["chapter"] = " / ".join(filter(None, (merged[-1]["chapter"], sec["chapter"])))
         else:
             merged.append(sec)
     for i, sec in enumerate(merged):

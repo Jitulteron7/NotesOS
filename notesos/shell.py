@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import unquote, urlparse
 
+from .approval import NotApproved
 from .config import Config, home_dir
 from .util import fmt_ts, read_json
 
@@ -129,7 +130,7 @@ class Shell:
         for i, source in enumerate(sources, 1):
             if len(sources) > 1:
                 self.say(f"\nVideo {i} of {len(sources)}")
-            self.run(source)
+            self.run(source, **({"first": i == 1, "videos": len(sources)} if len(sources) > 1 else {}))
         return True
 
     def run(self, source: str, **kw) -> None:
@@ -138,6 +139,8 @@ class Shell:
             self.say("  /open to read them")
         except KeyboardInterrupt:
             self.say("\nStopped. Paste it again to carry on from where it stopped; finished steps are saved.")
+        except NotApproved:
+            self.say("Not started; nothing was spent. Paste it again when you want the notes.")
         except Exception as e:  # noqa: BLE001 - shown, and the prompt carries on
             self.say(f"✗ {e}")
 

@@ -9,8 +9,10 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image, ImageDraw
 
+from conftest import allowed, yes
 from notesos import llm, usage
 from notesos.chunk import make_sections
+from notesos.approval import Approval
 from notesos.config import Config
 from notesos.models import Reply
 from notesos.frames import _collapse_builds
@@ -53,8 +55,9 @@ def cfg(tmp_path: Path, monkeypatch):
 def _notes(minutes: float, cfg: Config, job: Path) -> dict:
     src = _src(minutes)
     sections = make_sections(src, _segments(minutes), cfg)
-    notes = llm.write_sections(src, sections, [], cfg, job)
-    return llm.write_overview(src, notes, cfg, job)
+    approval = yes()
+    notes = llm.write_sections(src, sections, [], cfg, job, approval)
+    return llm.write_overview(src, notes, cfg, job, approval)
 
 
 # ---------- Phase 0: usage log ----------
@@ -62,7 +65,8 @@ def _notes(minutes: float, cfg: Config, job: Path) -> dict:
 def test_usage_is_logged_and_priced(tmp_path, monkeypatch):
     overview = llm.Overview(title="t", tldr="s", key_takeaways=[], glossary=[], review_questions=[])
     monkeypatch.setattr(llm, "ask", lambda *a: Reply(overview, usage={"input_tokens": 10_000, "output_tokens": 2_000}))
-    llm._call(None, Config(), "sys", [{"type": "text", "text": "hi"}], llm.Overview, log_dir=tmp_path, kind="overview")
+    llm._call(None, Config(), "sys", [{"type": "text", "text": "hi"}], llm.Overview, log_dir=tmp_path, kind="overview",
+              approval=allowed(overview=1))
     rows = usage.read(tmp_path)
     assert len(rows) == 1 and rows[0]["kind"] == "overview"
     assert rows[0]["usd"] == pytest.approx((10_000 * 2 + 2_000 * 10) / 1e6)  # Sonnet 5.5: $2 in / $10 out
@@ -75,10 +79,10 @@ def test_over_the_cost_limit_asks_first(cfg, tmp_path):
     cfg.cost_warn_usd = 0.10  # three sections at the default estimate is more than this
     src = _src(20)
     sections = make_sections(src, _segments(20), cfg)
-    with pytest.raises(llm.NotesError, match="cost limit"):
-        llm.write_sections(src, sections, [], cfg, tmp_path / "job", confirm=lambda msg: False)
+    with pytest.raises(llm.NotesError, match="nothing was spent"):
+        llm.write_sections(src, sections, [], cfg, tmp_path / "job", Approval(lambda plan: False))
     assert cfg.calls == []
-    llm.write_sections(src, sections, [], cfg, tmp_path / "job", confirm=lambda msg: True)
+    llm.write_sections(src, sections, [], cfg, tmp_path / "job", yes())
     assert len(cfg.calls) == 3
 
 
@@ -215,7 +219,7 @@ def test_batch_writes_sections_at_half_price(cfg, tmp_path, monkeypatch):
     fake = _batch_env(cfg, monkeypatch)
     job = tmp_path / "job"
     src = _src(20)
-    notes = llm.write_sections(src, make_sections(src, _segments(20), cfg), [], cfg, job)
+    notes = llm.write_sections(src, make_sections(src, _segments(20), cfg), [], cfg, job, yes())
     assert [n["title"] for n in notes] == ["Batched"] * 3
     assert len(fake.created) == 1 and len(fake.requests) == 3
     assert "fallbacks" not in fake.requests[0]["params"]  # not allowed in batches
@@ -236,7 +240,7 @@ def test_batch_is_resumed_not_sent_again(cfg, tmp_path, monkeypatch):
     job.mkdir()
     (job / "batch.json").write_text(json.dumps({"id": "msgbatch_1", "ids": sorted(keys)}))
     fake.requests = [{"custom_id": k} for k in keys]  # the batch sent before the stop
-    llm.write_sections(src, sections, [], cfg, job)
+    llm.write_sections(src, sections, [], cfg, job, yes())
     assert fake.created == []
 
 
@@ -245,7 +249,7 @@ def test_failed_batch_sections_fall_back_to_normal_calls(cfg, tmp_path, monkeypa
     sections = make_sections(src, _segments(20), cfg)
     first = llm._request_key(cfg, llm.SYSTEM, llm._section_content(src, sections[0], [], cfg), llm.SectionNotes)
     _batch_env(cfg, monkeypatch, fail={first})
-    notes = llm.write_sections(src, sections, [], cfg, tmp_path / "job")
+    notes = llm.write_sections(src, sections, [], cfg, tmp_path / "job", yes())
     assert cfg.calls == [("SectionNotes", "section")]  # only the failed one, at the normal price
     assert [n["title"] for n in notes] == ["Section", "Batched", "Batched"]
 
@@ -260,4 +264,4 @@ def test_batch_without_anthropic_key_says_how_to_fix(cfg, tmp_path, monkeypatch)
     cfg.batch = True
     src = _src(10)
     with pytest.raises(RuntimeError, match="notesos setup"):
-        llm.write_sections(src, make_sections(src, _segments(10), cfg), [], cfg, tmp_path / "job")
+        llm.write_sections(src, make_sections(src, _segments(10), cfg), [], cfg, tmp_path / "job", yes())

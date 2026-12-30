@@ -9,6 +9,7 @@ from typer.core import TyperGroup
 
 from . import progress
 from .config import Chapters, Config, Effort, Screenshots, Style
+from .approval import Approval, NotApproved
 from .models import NotesError, SignInError
 from .pipeline import run, run_captured
 
@@ -80,13 +81,47 @@ Batch = Annotated[Optional[bool], typer.Option(
                     "(usually under an hour; needs ANTHROPIC_API_KEY or `ant auth login`)")]
 
 
-Yes = Annotated[bool, typer.Option("-y", "--yes", help="don't stop to show the cost before the notes are written")]
+Yes = Annotated[bool, typer.Option("-y", "--yes", help="make the notes without asking; the cost and time are still shown")]
 
 
-def _confirmer(cfg: Config, yes: bool):
-    if yes:
-        return None  # only a warning if over cost_warn_usd
-    return lambda plan: _confirm(plan, cfg)
+class _Confirmer:
+    """The answer to "make these notes?" for one command: asked in a terminal, --yes for scripts."""
+
+    def __init__(self, cfg: Config, yes: bool = False, videos: int = 1):
+        self.cfg, self.yes, self.videos = cfg, yes, videos
+
+    def __call__(self, plan) -> bool | dict:
+        from .ask import cost_screen, describe
+
+        if self.yes:
+            for line in describe(plan):
+                progress.log(line)
+            return True
+        with progress.paused():
+            _forget_typed_keys()
+            print("\a", end="", flush=True)  # the question may come long after the start
+            answer = cost_screen(plan, self.cfg, more=self.videos > 1)
+        if answer == {"all": True}:
+            self.yes = True
+            return True
+        return answer
+
+
+def _confirmer(cfg: Config, yes: bool, videos: int = 1):
+    """None when there is nobody to ask: then the estimate is shown and nothing is paid for."""
+    if yes or (sys.stdin.isatty() and sys.stdout.isatty()):
+        return _Confirmer(cfg, yes, videos)
+    return None
+
+
+def _forget_typed_keys() -> None:
+    """Keys pressed while the video was downloading must not answer the question."""
+    try:
+        import termios
+
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)
+    except (ImportError, OSError, ValueError):  # Windows, or not a real terminal
+        pass
 
 
 def _first_run(config: Path | None) -> None:
@@ -125,7 +160,7 @@ def make(
                 chapters=chapters, section_minutes=section_minutes, model=model, effort=effort,
                 notes_language=notes_language, whisper_model=whisper_model, batch=batch,
                 youtube_login=youtube_login)
-    confirm = _confirmer(cfg, yes)
+    confirm = _confirmer(cfg, yes, len(sources))
     _run_all(sources, cfg, lambda s: run(s, cfg, fresh=fresh, redo_notes=redo_notes, confirm=confirm))
 
 
@@ -143,7 +178,7 @@ def finish(
     cfg = _load(config, output_dir=output_dir, style=style, screenshots=screenshots, format=format,
                 chapters=chapters, section_minutes=section_minutes, model=model, effort=effort,
                 notes_language=notes_language, whisper_model=whisper_model, batch=batch)
-    confirm = _confirmer(cfg, yes)
+    confirm = _confirmer(cfg, yes, len(sources))
     _run_all(sources, cfg, lambda s: run_captured(s, cfg, redo_notes=redo_notes, confirm=confirm))
 
 
@@ -153,7 +188,7 @@ def _run_all(sources: list[str], cfg: Config, make_notes) -> None:
 
 
 def _run_each(sources: list[str], cfg: Config, make_notes) -> None:
-    failed = 0
+    failed = waiting = 0
     for i, source in enumerate(sources, 1):
         if len(sources) > 1:
             progress.log(f"Video {i} of {len(sources)}: {source}")
@@ -162,6 +197,9 @@ def _run_each(sources: list[str], cfg: Config, make_notes) -> None:
         except SignInError as e:
             print(f"✗ {e}", file=sys.stderr)
             raise typer.Exit(2)
+        except NotApproved as e:
+            waiting += not e.asked
+            _say_not_approved(e)
         except (NotesError, RuntimeError, FileNotFoundError) as e:
             print(f"✗ {source}: {e}", file=sys.stderr)
             failed += 1
@@ -175,18 +213,20 @@ def _run_each(sources: list[str], cfg: Config, make_notes) -> None:
             raise typer.Exit(130)
     if failed:
         raise typer.Exit(1)
+    if waiting:
+        raise typer.Exit(NEEDS_YES)
 
 
-def _confirm(plan, cfg: Config) -> bool | dict:
-    """Before Claude writes the notes: the cost screen in a terminal; otherwise warn and go on."""
-    from .ask import cost_screen, describe
+NEEDS_YES = 3  # exit code: the notes wait for a --yes (nobody was there to ask)
 
-    if not sys.stdin.isatty():
-        if plan.over_limit:
-            print("Warning: " + " ".join(describe(plan)), file=sys.stderr)
-        return True
-    with progress.paused():
-        return cost_screen(plan, cfg)
+
+def _say_not_approved(e: NotApproved) -> None:
+    from .ask import describe
+
+    if not e.asked:
+        for line in describe(e.plan):
+            print(line)
+    print(e, flush=True)
 
 
 @app.command()
@@ -201,10 +241,14 @@ def _shell(config: Path | None) -> None:
     _first_run(config)
     cfg = _load(config)
 
-    def make_notes(source: str, cfg: Config, redo_notes: bool = False) -> Path:
+    asking: list = []  # one confirmer for videos pasted together, so "yes to all" carries over
+
+    def make_notes(source: str, cfg: Config, redo_notes: bool = False, first: bool = True, videos: int = 1) -> Path:
+        if first:
+            asking[:] = [_confirmer(cfg, False, videos)]
         with progress.live():
             try:
-                return run(source, cfg, redo_notes=redo_notes, confirm=_confirmer(cfg, False))
+                return run(source, cfg, redo_notes=redo_notes, confirm=asking[0])
             except SignInError as e:
                 raise NotesError(f"{e}\n/setup fixes it and /doctor checks it. Finished steps are saved.") from None
 
@@ -270,6 +314,7 @@ def course(
     name: Annotated[Optional[str], typer.Argument(help="course name, or part of it")] = None,
     config: ConfigFile = None,
     output_dir: Annotated[Optional[Path], typer.Option("-o", "--output-dir", help="where the notes are (default: ~/Documents/NotesOS)")] = None,
+    yes: Yes = False,
 ):
     """Collect a course's finished lessons (captured in the browser) into one book. Without a name, lists the courses."""
     cfg = _load(config, output_dir=output_dir)
@@ -290,10 +335,14 @@ def course(
         raise typer.Exit(1)
     try:
         with progress.live():
-            build_course(match, courses[match], cfg)
+            build_course(match, courses[match], cfg, approval=Approval(_confirmer(cfg, yes)))
     except SignInError as e:
         print(f"✗ {e}", file=sys.stderr)
         raise typer.Exit(2)
+    except NotApproved as e:
+        _say_not_approved(e)
+        if not e.asked:
+            raise typer.Exit(NEEDS_YES)
     except NotesError as e:
         print(f"✗ {e}", file=sys.stderr)
         raise typer.Exit(1)

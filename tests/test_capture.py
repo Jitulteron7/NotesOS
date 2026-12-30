@@ -196,20 +196,20 @@ def test_screenshot_settings_rebuild_frames_style_does_not(monkeypatch):
         cfg.smart_ranking = False  # skips tesseract
         cfg.cost_warn_usd = 0
 
-        pipeline.run_captured(job, cfg)
+        pipeline.run_captured(job, cfg, confirm=lambda plan: True)
         assert modes and calls == ["study"]
         cropped = len(modes)
 
         cfg.style = "cheatsheet"
-        pipeline.run_captured(job, cfg)
+        pipeline.run_captured(job, cfg, confirm=lambda plan: True)
         assert len(modes) == cropped  # frames.json reused
         assert calls == ["study", "cheatsheet"]  # the section notes were written again
 
         cfg.crop = "off"
-        pipeline.run_captured(job, cfg)
+        pipeline.run_captured(job, cfg, confirm=lambda plan: True)
         assert len(modes) > cropped and modes[-1] == "off"
 
         cfg.screenshots = "off"
-        pipeline.run_captured(job, cfg)
+        pipeline.run_captured(job, cfg, confirm=lambda plan: True)
         assert json.loads((job / "frames.json").read_text()) == []
         assert calls[-1] == "cheatsheet"

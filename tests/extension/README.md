@@ -24,6 +24,14 @@ CHROME="/path/to/Google Chrome for Testing" node tests/extension/e2e.js   # HEAD
 
 Screenshots of each step go to `$SHOTS` (default: a `notesos-e2e-shots` folder in the system temp directory). Afterwards, delete the test lesson's `jobs/cap-*` folder and its notes.
 
+## Asking before notes are made
+
+`confirm.js` checks the question about cost and time: on the lesson page, after the page is closed, **Make all** in the popup, the second click when the price isn't known, **Not now** to a remake, and refusing a server that is too old to ask. It starts its own server with a made-up AI, so it costs nothing and needs no other terminal.
+
+```bash
+CHROME="/path/to/Google Chrome for Testing" node tests/extension/confirm.js
+```
+
 ## Course sites (simulated)
 
 `sites.js` loads simulated Coursera, DeepLearning.AI and Udemy lesson pages (in `sites/`) at their real addresses inside the test browser. Nothing goes to the real sites. Each page tests a different case:

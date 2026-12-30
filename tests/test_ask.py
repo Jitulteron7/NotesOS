@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from notesos import llm
+from notesos.approval import Approval
 from notesos.ask import cost_screen, describe
 from notesos.chunk import make_sections
 from notesos.config import Config
@@ -26,7 +27,7 @@ def cfg(tmp_path: Path) -> Config:
 def test_screen_describes_the_plan(cfg):
     plan = llm.cost_plan(10, 7, cfg)
     lines = describe(plan)
-    assert lines[0] == "7 sections to write · 3 already done"
+    assert lines[0] == "7 sections to write · 3 already done · then the summary"
     assert "claude-sonnet-5-5" in lines[1] and "a guess" in lines[1] and plan.low < plan.high
     cfg.provider = "vertex"
     assert "Vertex AI bills separately" in describe(llm.cost_plan(10, 7, cfg))[1]
@@ -85,7 +86,7 @@ def test_changing_the_model_rewrites_the_plan(cfg, tmp_path, monkeypatch):
         shown.append(plan.model)
         return next(replies)
 
-    llm.write_sections(src, sections, [], cfg, tmp_path / "job", confirm=confirm)
+    llm.write_sections(src, sections, [], cfg, tmp_path / "job", Approval(confirm))
     assert shown == ["claude-sonnet-5-5", "claude-opus-5-5"]  # shown again with the new price
     assert set(used) == {"claude-opus-5-5"} and len(used) == len(sections)
 
@@ -95,5 +96,5 @@ def test_cancel_stops_before_any_call(cfg, tmp_path, monkeypatch):
     src = Source(job_id="x", title="L", video_path=None, duration=1200)
     segments = [{"start": t, "end": t + 10, "text": f"w {t}"} for t in range(0, 1200, 10)]
     cfg.screenshots = "off"
-    with pytest.raises(llm.NotesError, match="Stopped before calling Claude. Rerun"):
-        llm.write_sections(src, make_sections(src, segments, cfg), [], cfg, tmp_path / "job", confirm=lambda p: False)
+    with pytest.raises(llm.NotesError, match="nothing was spent"):
+        llm.write_sections(src, make_sections(src, segments, cfg), [], cfg, tmp_path / "job", Approval(lambda p: False))

@@ -46,7 +46,9 @@ Around it:
 | `server.py` | FastAPI capture server for the extension |
 | `course.py` | Course books that join a course's lessons |
 | `models.py` | The AI model: any company Pydantic AI supports. The only file that uses it |
-| `usage.py` | Cost of every AI call, in `jobs/<id>/usage.jsonl` |
+| `approval.py` | The yes before any paid call. `llm._call` and `batch.run_batch` refuse to run without one, so a new feature can't forget to ask |
+| `ask.py` | The question itself: what is left to write, cost and time |
+| `usage.py` | Cost and time of every AI call, in `jobs/<id>/usage.jsonl` |
 | `util.py` | Small shared helpers (JSON files, logging, subprocess) |
 
 ## Capture server (`notesos/server.py`)

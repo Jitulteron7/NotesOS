@@ -378,7 +378,7 @@
     s.capturing = false;
     s.paused = false;
     await send({ type: "stop" });
-    removeUi();
+    dismiss();
     toast("Stopped. No notes were made for this lesson.");
   }
 
@@ -888,11 +888,8 @@
       showPill(`Couldn't make notes: ${r.error}`);
       return;
     }
-    if (reason === "left") {
-      toast("Making notes for the previous lesson. Open the Notes OS button to see them.");
-    } else {
-      showWorking(jobId);
-    }
+    if (reason === "left") waitAndAsk(jobId);
+    else showWorking(jobId);
   }
 
   function onLessonChange() {
@@ -913,13 +910,25 @@
     }
   }
 
+  // The lesson the user just left: ask about it here, next to whatever the new lesson shows.
+  async function waitAndAsk(jobId) {
+    for (let i = 0; i < 300; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const r = await send({ type: "status", jobId });
+      if (r.error || r.status.state === "preparing") continue;
+      if (r.status.state === "waiting") showAsk(jobId, r.status, true);
+      return;
+    }
+  }
+
   async function showWorking(jobId) {
-    showPill("Making notes…");
-    for (let i = 0; i < 600; i++) {
-      await new Promise((r) => setTimeout(r, 4000));
+    showPill("Working out the cost and time…");
+    for (let i = 0; i < 1200; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
       if (s.jobId !== jobId || s.capturing) return; // moved on
       const r = await send({ type: "status", jobId });
       if (r.error) continue;
+      if (r.status.state === "waiting") return showAsk(jobId, r.status);
       if (r.status.state === "done") return showDone(jobId);
       if (r.status.state === "error") return showPill(`Notes failed: ${r.status.error}`);
     }
@@ -962,7 +971,10 @@
       .dot.off { background: #9ca3af; }
       .dot.ok { background: #16a34a; }
       .toast { padding: 10px 14px; max-width: 320px; margin-top: 8px; }
-    </style><div id="main"></div><div id="toasts"></div>`;
+      .line { font-size: 12px; margin-bottom: 4px; }
+      .line.err { margin: 0 0 4px; }
+      #ask .card { margin-top: 8px; }
+    </style><div id="main"></div><div id="ask"></div><div id="toasts"></div>`;
     (document.fullscreenElement || document.documentElement).appendChild(host);
     return root;
   }
@@ -990,6 +1002,13 @@
     clearTimeout(cardTimer);
     host?.remove();
     host = null;
+  }
+
+  // Closing the start card or the bar leaves a question about the previous lesson standing.
+  function dismiss() {
+    if (!host?.isConnected || !root.getElementById("ask").childElementCount) return removeUi();
+    clearTimeout(cardTimer);
+    main().innerHTML = "";
   }
 
   function hideCard() {
@@ -1022,14 +1041,14 @@
         await setSitePref("always");
         await start();
       } else if (a === "later") {
-        removeUi();
+        dismiss();
       } else if (a === "never") {
         await setSitePref("never");
-        removeUi();
+        dismiss();
         toast(`Won't ask on ${location.hostname} again. Change this in the extension's options.`);
       }
     });
-    if (!error) cardTimer = setTimeout(removeUi, CARD_TIMEOUT_MS); // ignored = "Not now"
+    if (!error) cardTimer = setTimeout(dismiss, CARD_TIMEOUT_MS); // ignored = "Not now"
   }
 
   function showPill(message) {
@@ -1063,8 +1082,70 @@
       if (a === "pause") setPaused(!s.paused);
       else if (a === "finish") finish("manual");
       else if (a === "stop") stop();
-      else if (a === "close") removeUi();
+      else if (a === "close") dismiss();
     });
+  }
+
+  // Nothing is paid for until this is answered. Left alone, the lesson waits in the popup.
+  function showAsk(jobId, status, previous = false, note = "") {
+    const est = status.estimate;
+    const box = ui().getElementById("ask");
+    if (!previous) main().innerHTML = "";
+    box.innerHTML = `<div class="box card">
+      <h1>${previous ? "Make notes for the lesson you just left?" : "Make the notes?"}</h1>
+      <div class="sub">“${esc(status.title)}”</div>
+      ${note ? `<div class="err">${esc(note)}</div>` : ""}
+      ${est.lines.map((l, i) => `<div class="line${i > 2 ? " err" : ""}">${esc(l)}</div>`).join("")}
+      <div class="row" style="margin-top:10px">
+        <button class="primary" data-a="yes">Make notes</button>
+        <button data-a="no">Not now</button>
+      </div></div>`;
+    const close = () => {
+      box.innerHTML = "";
+      if (!main().childElementCount) removeUi();
+    };
+    let sure = !est.careful;
+    box.querySelector(".card").addEventListener("click", async (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.a === "no") {
+        await send({ type: "decline", jobId });
+        close();
+        toast("Not made, and nothing was spent. The lesson waits in the Notes OS button.");
+        return;
+      }
+      if (!sure) { // over the limit, or no known price: a second click
+        sure = true;
+        b.textContent = `Yes, ${est.cost}`;
+        return;
+      }
+      b.style.pointerEvents = "none";
+      const r = await send({ type: "approve", jobId, id: est.id });
+      if (r.error) return showAsk(jobId, status, previous, r.error);
+      close();
+      if (r.status.state === "preparing" || r.status.state === "waiting") {
+        toast("Something changed, so the cost is being worked out again.");
+        if (previous) waitAndAsk(jobId);
+        else showWorking(jobId);
+      } else if (previous) {
+        toast("Making notes for the previous lesson. Open the Notes OS button to see them.");
+      } else {
+        showMaking(jobId);
+      }
+    });
+  }
+
+  async function showMaking(jobId) {
+    showPill("Making notes…");
+    for (let i = 0; i < 1200; i++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      if (s.jobId !== jobId || s.capturing) return; // moved on
+      const r = await send({ type: "status", jobId });
+      if (r.error) continue;
+      if (r.status.state === "waiting") return showAsk(jobId, r.status, false, "More was captured, so this is the new estimate.");
+      if (r.status.state === "done") return showDone(jobId);
+      if (r.status.state === "error") return showPill(`Notes failed: ${r.status.error}`);
+    }
   }
 
   function showDone(jobId) {
@@ -1075,7 +1156,7 @@
     main().querySelector(".pill").addEventListener("click", (e) => {
       const a = e.target.closest("button")?.dataset.a;
       if (a === "open") send({ type: "openNotes", jobId });
-      if (a === "open" || a === "close") removeUi();
+      if (a === "open" || a === "close") dismiss();
     });
   }
 
@@ -1087,7 +1168,7 @@
     box.appendChild(el);
     setTimeout(() => {
       el.remove();
-      if (host && !main().childElementCount && !box.childElementCount) removeUi();
+      if (host && !main().childElementCount && !box.childElementCount && !root.getElementById("ask").childElementCount) removeUi();
     }, 5000);
   }
 })();

@@ -11,6 +11,7 @@ import threading
 import time
 from functools import lru_cache
 from pathlib import Path
+from statistics import median
 
 # model -> (input, output) $ per million tokens
 PRICES = {
@@ -66,9 +67,9 @@ def cost(model: str, input_tokens: int, output_tokens: int, cache_read: int = 0,
 
 
 def record(log_dir: Path | None, kind: str, model: str, usage, prices: dict | None = None,
-           discount: float = 1.0) -> dict:
+           discount: float = 1.0, seconds: float | None = None, effort: str | None = None) -> dict:
     """Append one call's usage (an API `usage` object or a dict) to log_dir/usage.jsonl.
-    discount: price multiplier (0.5 for the Batches API)."""
+    discount: price multiplier (0.5 for the Batches API). seconds: how long the call took."""
     get = (lambda k: usage.get(k) or 0) if isinstance(usage, dict) else (lambda k: getattr(usage, k, 0) or 0)
     row = {
         "time": round(time.time(), 1), "kind": kind, "model": model,
@@ -77,6 +78,8 @@ def record(log_dir: Path | None, kind: str, model: str, usage, prices: dict | No
     }
     usd = cost(model, row["input_tokens"], row["output_tokens"], row["cache_read"], row["cache_write"], prices)
     row["usd"] = usd * discount if usd is not None else None
+    if seconds is not None:
+        row.update(seconds=round(seconds, 1), effort=effort)
     if discount != 1.0:
         row["batch"] = True
     if log_dir is not None:
@@ -121,10 +124,23 @@ def summary(rows: list[dict]) -> str:
             f"{t['output_tokens'] / 1000:.0f}k out · {usd}")
 
 
-def average_section_cost(jobs_dir: Path, model: str | None = None) -> float | None:
-    """Average $ of past full-price section calls with this model (for the estimate before a long job)."""
+def average_cost(jobs_dir: Path, model: str, kind: str, least: int = 3) -> float | None:
+    """Average $ of past full-price calls of this kind with this model; None before there are `least`."""
     costs = []
     for path in jobs_dir.glob(f"*/{FILE}"):
-        costs += [r["usd"] for r in read(path.parent) if r.get("kind") in ("section", "lesson") and r.get("usd")
-                  and not r.get("batch") and (model is None or r.get("model") == model)]
-    return sum(costs) / len(costs) if len(costs) >= 3 else None
+        costs += [r["usd"] for r in read(path.parent) if r.get("kind") == kind and r.get("usd")
+                  and not r.get("batch") and r.get("model") == model]
+    return sum(costs) / len(costs) if len(costs) >= least else None
+
+
+def usual_seconds(jobs_dir: Path, model: str, effort: str, kind: str, least: int = 1) -> float | None:
+    """The middle value of how long recent calls like this took; None before there are `least` of them."""
+    rows = []
+    for folder in (jobs_dir, jobs_dir / "_courses"):
+        for path in folder.glob(f"*/{FILE}"):
+            rows += [r for r in read(path.parent) if r.get("kind") == kind and r.get("seconds")
+                     and r.get("model") == model and r.get("effort") == effort]
+    if len(rows) < least:
+        return None
+    rows.sort(key=lambda r: r["time"])
+    return median(r["seconds"] for r in rows[-20:])
