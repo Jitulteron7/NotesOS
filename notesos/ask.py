@@ -13,7 +13,7 @@ from __future__ import annotations
 from .config import Config
 from .llm import CostPlan, cost_plan
 
-# Shown in the model menu, best first. Other models still work with --model.
+# Shown in the model menu, best first. Any other model works with --model (company:model if not Claude).
 MODELS = [
     ("claude-opus-5-5", "best notes"),
     ("claude-sonnet-5-5", "very good, about half the price"),
@@ -29,7 +29,8 @@ def describe(plan: CostPlan) -> list[str]:
     reused = plan.sections - plan.todo
     lines = [f"{plan.todo} section{'s' if plan.todo != 1 else ''} to write"
              + (f" · {reused} already done" if reused else "")]
-    basis = "from your past runs" if plan.from_history else "a guess until you've made a few notes"
+    basis = ("from your past runs" if plan.from_history else "a guess until you've made a few notes" if plan.priced
+             else "no price known for this model, so this uses Claude Opus prices")
     bill = "; Vertex AI bills separately" if plan.vertex else ""
     lines.append(f"About {money(plan.low)}–{money(plan.high)} with {plan.model}"
                  + (" as a batch (half price)" if plan.batch else "") + f" ({basis}; list prices{bill})")
@@ -53,7 +54,7 @@ def cost_screen(plan: CostPlan, cfg: Config, ask=input, say=print, batch_ready=N
     for line in describe(plan):
         say("  " + line)
     keys = ["y start" if plan.over_limit else "Enter start"]
-    can_batch = not plan.batch and batch_ready()
+    can_batch = not plan.batch and cfg.is_claude and batch_ready()
     if can_batch:
         keys.append("b batch, half price (usually done within an hour)")
     keys += ["m model", "n cancel"]

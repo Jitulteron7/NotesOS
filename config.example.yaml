@@ -24,15 +24,20 @@ capture_port: 8765
 capture_host: 127.0.0.1   # 0.0.0.0 in Docker or on a server; every request still needs the token
 allowed_hosts: []         # names a deployed server answers to besides 127.0.0.1/localhost, e.g. [notes.example.com]
 
-# Claude
-provider: anthropic       # anthropic (the key `notesos setup` saved, ANTHROPIC_API_KEY, or `ant auth login`) | vertex (Google Cloud Vertex AI)
+# The AI model that writes the notes
+# Claude: its name, e.g. claude-sonnet-5-5, reached through `provider`.
+# Another company: company:model, for example openai:..., gemini:..., bedrock:..., openrouter:..., ollama:...
+# The key is read from the environment (OPENAI_API_KEY, GOOGLE_API_KEY, your AWS sign-in, ...) or saved by `notesos setup`.
+# The model must read images and follow a fixed answer format.
+provider: anthropic       # for Claude: anthropic (the key `notesos setup` saved, ANTHROPIC_API_KEY, or `ant auth login`) | vertex (Google Cloud Vertex AI)
 # vertex_project: my-gcp-project          # defaults to the service account's project
 # vertex_region: global
 # vertex_credentials: /path/to/service-account.json   # omit to use `gcloud auth application-default login`
 model: claude-sonnet-5-5
+# api_base: http://localhost:1234/v1       # a service that copies OpenAI's API; use it with model: openai:<its model>
 effort: medium            # low | medium | high | xhigh | max
 max_workers: 4            # sections written in parallel
-batch: false              # true = half price via Anthropic's Batches API (needs an Anthropic key or sign-in); same as --batch
+batch: false              # true = half price via Anthropic's Batches API (Claude only; needs an Anthropic key or sign-in); same as --batch
 cost_warn_usd: 5          # ask before a job estimated above this ($); 0 = never ask
 # prices: {claude-sonnet-5-5: [2, 10]}   # $ per million tokens (input, output) if yours differ
 

@@ -5,12 +5,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ## [Unreleased]
 
 ### Changed
+- Python 3.11 or newer is needed (it was 3.10, which no longer gets updates).
 - The project is now called **Notes OS** (it was vnotes). The Python package and command are `notesos`, state lives in `~/.notesos/` (copy the token from `~/.notesos/token` into the extension's options after upgrading), the extension header is `X-Notesos-Token`, and the Docker image and service are `notesos`.
 
 ### Fixed
 - A caption file YouTube refuses (seen on videos with dubbed audio) no longer stops the whole video: the next captions are tried, then the audio is transcribed. Auto-generated captions in the language actually spoken are now preferred over YouTube's translations.
 
 ### Added
+- Models from other companies: set `model` to `company:model` (OpenAI, Gemini, Amazon Bedrock, OpenRouter, Ollama and others, through Pydantic AI), or `api_base` for a service that copies OpenAI's API. `notesos setup` can save the key and test the model. Claude stays the default and gets the same requests as before.
 - Command reference for the `notesos` CLI in `docs/cli.md` (every command, flag, and the interactive prompt).
 - One-line install for macOS and Linux (`install.sh`, using uv), `notesos update` (also updates yt-dlp) and `notesos --version`.
 - `notesos setup`, offered on first run: how to reach Claude (an API key kept in the Mac Keychain, `ant auth login`, or Vertex AI), the model with its price per hour of video, where notes go, and ffmpeg/tesseract. `notesos doctor` checks all of it and says how to fix what's missing.

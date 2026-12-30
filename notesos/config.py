@@ -84,12 +84,14 @@ class Config(BaseModel):
     capture_host: str = "127.0.0.1"  # 0.0.0.0 inside a container or on a server (the token is still required)
     allowed_hosts: list[str] = []  # extra Host names to answer to, e.g. notes.example.com
 
-    # Claude
+    # The model that writes the notes (see models.py). `provider` says how Claude is reached; another company's
+    # model is written company:model, e.g. openai:..., and doesn't use it.
     provider: Literal["anthropic", "vertex"] = "anthropic"
     vertex_project: str | None = None
     vertex_region: str = "global"
     vertex_credentials: str | None = None  # path to a GCP service-account JSON; None = gcloud default login
     model: str = "claude-sonnet-5-5"
+    api_base: str | None = None  # address of a service that copies OpenAI's API, used with openai:<model>
     effort: Effort = "medium"
     max_workers: int = 4  # sections processed in parallel
     style: Style = "study"
@@ -112,6 +114,16 @@ class Config(BaseModel):
     @classmethod
     def _crop_off(cls, value):
         return "off" if value is False else value  # YAML reads a bare `off` as false
+
+    @property
+    def company(self) -> str:
+        """Who serves the model: "anthropic" or "vertex" for Claude, else what's before the colon."""
+        return self.model.partition(":")[0] if ":" in self.model else self.provider
+
+    @property
+    def is_claude(self) -> bool:
+        """Claude from Anthropic or Vertex AI (Claude on Amazon counts as Amazon)."""
+        return ":" not in self.model
 
     @classmethod
     def load(cls, path: Path | None) -> "Config":
@@ -167,13 +179,25 @@ class Config(BaseModel):
 
     def update(self, data: dict) -> None:
         """Apply the settings in `data` that aren't None, all or none of them."""
-        data = {k: v for k, v in data.items() if v is not None}
+        data = _split_model({k: v for k, v in data.items() if v is not None})
         try:
             merged = self.model_validate({**self.model_dump(), **data})
         except ValidationError as e:
             raise ValueError("; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())) from None
         for key in data:
             setattr(self, key, getattr(merged, key))
+
+
+def _split_model(data: dict) -> dict:
+    """anthropic:claude-x and vertex:claude-x are `provider` + `model`; gemini: is google:, and Gemini on
+    Vertex AI is google-cloud:."""
+    company, colon, name = str(data.get("model", "")).strip().partition(":")
+    if not colon:
+        return data
+    if company in ("anthropic", "vertex", "google-cloud") and name.startswith("claude"):
+        return {**data, "model": name, "provider": "anthropic" if company == "anthropic" else "vertex"}
+    company = {"gemini": "google", "vertex": "google-cloud"}.get(company, company)
+    return {**data, "model": f"{company}:{name}"}
 
 
 def project_dir(cwd: Path | None = None) -> Path | None:

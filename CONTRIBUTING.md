@@ -10,7 +10,7 @@ Thanks for helping. Bug reports, docs fixes, new site support in the extension a
 
 ## Set up
 
-You need Python 3.10+, `ffmpeg`, and optionally `tesseract` (screenshot ranking uses it when present).
+You need Python 3.11+, `ffmpeg`, and optionally `tesseract` (screenshot ranking uses it when present).
 
 ```bash
 git clone <your fork>

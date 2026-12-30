@@ -6,7 +6,7 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Jitul Teron", email = "jitulteron9@gmail.com" }]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 keywords = ["notes", "video", "lecture", "transcription", "whisper", "claude", "study"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -15,7 +15,6 @@ classifiers = [
     "Intended Audience :: End Users/Desktop",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Education",
@@ -23,6 +22,7 @@ classifiers = [
 ]
 dependencies = [
     "anthropic[vertex]>=2.15",
+    "pydantic-ai-slim[anthropic,openai,google,bedrock]>=2.85,<3",
     "yt-dlp>=2025.1.1",
     "faster-whisper>=1.1",
     "pillow",
@@ -64,7 +64,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120
-target-version = "py310"
+target-version = "py311"
 extend-exclude = ["jobs", "notes"]
 
 [tool.ruff.lint]

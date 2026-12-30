@@ -53,12 +53,12 @@ Flags override `config.yaml` for that run. The same flags work on `notesos finis
 | `-f, --format` | `book`, `page`, `markdown`, `chapters-md`, comma-separated. Default `book`. `notes.md` and `flashcards.tsv` are always written. |
 | `--chapters` | `time` (default): by time or YouTube chapters. `topic`: Claude groups them by subject. |
 | `--section-minutes N` | Section length. Smaller means more detail. Default 8. |
-| `--model ID` | Claude model. Default `claude-sonnet-5-5`. |
+| `--model ID` | Claude model, or `company:model` for [another company](../README.md#other-ai-models). Default `claude-sonnet-5-5`. |
 | `--effort` | `low`, `medium` (default), `high`, `xhigh`, or `max`. |
 | `--notes-language NAME` | Write the notes in this language. Default: the video's language. |
 | `--whisper-model SIZE` | Whisper size when there are no captions: `tiny`, `base`, `small` (default), `medium`, `large-v3`. |
 | `--youtube-login BROWSER` | Reuse that browser's YouTube sign-in (`chrome`, `safari`, `firefox`, `edge`, `brave`, `chromium`, `opera`, `vivaldi`). `make` only. |
-| `--batch` | Send the sections as one Anthropic batch at half price. Usually under an hour, at most 24. Needs an API key or `ant auth login`. |
+| `--batch` | Claude only. Send the sections as one Anthropic batch at half price. Usually under an hour, at most 24. Needs an API key or `ant auth login`. |
 | `--redo-notes` | Keep the download and transcript; rewrite the notes. |
 | `--fresh` | Ignore cached work for these videos. `make` only. |
 | `-y, --yes` | Don't stop to show the cost before Claude writes the notes. Still warns above `cost_warn_usd` (default $5). |
@@ -133,7 +133,7 @@ notesos cost cap-1a2b3c4d5e6f        # one job id, or its folder
 notesos cost "machine learning"      # lessons of that course, and the course book
 ```
 
-Prices are Anthropic's list prices. Vertex AI bills separately. Set `prices:` in the settings file for other rates. See [What it costs](../README.md#what-it-costs).
+Claude prices are Anthropic's list prices; Vertex AI bills separately. Other companies' come from the list that ships with Pydantic AI. Set `prices:` in the settings file for other rates. See [What it costs](../README.md#what-it-costs).
 
 ## Where settings come from
 

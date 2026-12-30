@@ -1,7 +1,7 @@
-"""What each Claude call cost: one line per call in <job>/usage.jsonl.
+"""What each model call cost: one line per call in <job>/usage.jsonl.
 
-Prices are Anthropic's list prices per million tokens (Vertex AI bills separately and may differ);
-override or add models with `prices:` in config.yaml, e.g. {claude-opus-5-5: [4, 20]}.
+Claude prices are Anthropic's list prices per million tokens (Vertex AI bills separately and may differ);
+other companies' come from the genai-prices list that ships with Pydantic AI. Override or add models with `prices:` in config.yaml, e.g. {claude-opus-5-5: [4, 20]}.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from functools import lru_cache
 from pathlib import Path
 
 # model -> (input, output) $ per million tokens
@@ -27,13 +28,38 @@ FILE = "usage.jsonl"
 _lock = threading.Lock()
 
 
+def price(model: str, prices: dict | None = None) -> tuple[float, float] | None:
+    """(input, output) $ per million tokens: yours, then the table above, then the genai-prices list."""
+    p = (prices or {}).get(model) or PRICES.get(model) or _listed(model)
+    return (float(p[0]), float(p[1])) if p else None
+
+
+@lru_cache(maxsize=None)
+def _listed(model: str) -> tuple[float, float] | None:
+    company, colon, name = model.partition(":")
+    if not colon:
+        company, name = "anthropic", model
+    if company == "ollama":
+        return (0.0, 0.0)  # runs on this computer
+    from genai_prices import Usage, calc_price
+
+    company = {"bedrock": "aws", "google-cloud": "google", "openai-chat": "openai"}.get(company, company)
+    try:
+        # A normal-sized call: some models charge more above a very long input.
+        one = [float(calc_price(Usage(**{k: 1000}), model_ref=name, provider_id=company).total_price) * 1000
+               for k in ("input_tokens", "output_tokens")]
+    except Exception:  # noqa: BLE001 - not on the list
+        return None
+    return one[0], one[1]
+
+
 def cost(model: str, input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0,
          prices: dict | None = None) -> float | None:
     """Dollars for one call, or None if the model's price is unknown."""
-    p = (prices or {}).get(model) or PRICES.get(model)
-    if not p:
+    p = price(model, prices)
+    if p is None:
         return None
-    inp, out = float(p[0]), float(p[1])
+    inp, out = p
     read = CACHE_READ.get(model, 0.1)
     return (input_tokens * inp + output_tokens * out + cache_read * inp * read
             + cache_write * inp * CACHE_WRITE) / 1_000_000
@@ -88,9 +114,10 @@ def total(rows: list[dict]) -> dict:
 def summary(rows: list[dict]) -> str:
     t = total(rows)
     if not t["calls"]:
-        return "Claude: no new calls (all cached)"
+        return "AI: no new calls (all cached)"
     usd = f"≈ ${t['usd']:.2f}" if t["usd"] is not None else "price unknown for this model"
-    return (f"Claude: {t['calls']} call{'s' if t['calls'] != 1 else ''} · {t['input_tokens'] / 1000:.0f}k in / "
+    who = "Claude" if all(str(r.get("model", "")).startswith("claude") for r in rows) else "AI"
+    return (f"{who}: {t['calls']} call{'s' if t['calls'] != 1 else ''} · {t['input_tokens'] / 1000:.0f}k in / "
             f"{t['output_tokens'] / 1000:.0f}k out · {usd}")
 
 

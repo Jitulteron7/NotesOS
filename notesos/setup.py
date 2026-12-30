@@ -1,7 +1,8 @@
 """`notesos setup` (also offered the first time) and `notesos doctor`.
 
 Setup asks four things and writes ~/.notesos/config.yaml:
-  1. how to reach Claude: an API key (kept in the Keychain), `ant auth login`, or Vertex AI
+  1. which AI to use and how to reach it: Claude (an API key kept in the Keychain, `ant auth login`, or
+     Vertex AI), or another company's model
   2. which model writes the notes, with what an hour of video costs
   3. where notes go
   4. ffmpeg (needed) and tesseract (optional), offering Homebrew to install them
@@ -33,7 +34,6 @@ KEYS_URL = "https://platform.claude.com/settings/keys"
 ANT_DOCS = "https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart"
 HEADER = ("# NotesOS settings, written by `notesos setup` (run it again to change them).\n"
           "# Every setting is described in config.example.yaml.\n")
-TEST_PROMPT = [{"role": "user", "content": "Reply with the word OK."}]
 
 
 def home_settings() -> Path:
@@ -49,11 +49,29 @@ def needs_setup(config: Path | None = None) -> bool:
 
 @dataclass
 class Access:
-    how: str  # "env", "key", "ant", "vertex" or "" (nothing found)
+    how: str  # "env", "key", "ant", "vertex", "other" or "" (nothing found)
     says: str = ""
 
 
+# Setup's list of other companies: (name in `model`, shown as, where to get a key; None = no key needed)
+COMPANIES = [
+    ("openai", "OpenAI (ChatGPT models)", "https://platform.openai.com/api-keys"),
+    ("google", "Google Gemini", "https://aistudio.google.com/apikey"),
+    ("bedrock", "Amazon Bedrock (uses your AWS sign-in)", None),
+    ("openrouter", "OpenRouter (many companies with one key)", "https://openrouter.ai/keys"),
+    ("ollama", "Ollama (models on this computer, free)", None),
+]
+
+
 def find_access(cfg: Config) -> Access:
+    if not cfg.is_claude:
+        from .models import NotesError, company_name, connect
+
+        try:
+            connect(cfg)
+        except NotesError:
+            return Access("")
+        return Access("other", company_name(cfg))
     if cfg.provider == "vertex":
         project = cfg.vertex_project or "from the credentials file"
         return Access("vertex", f"Google Vertex AI (project {project}, region {cfg.vertex_region})")
@@ -76,6 +94,10 @@ def explain(e: Exception) -> str:
     """A Claude or Google error, in a sentence."""
     import anthropic
 
+    from .models import NotesError
+
+    if isinstance(e, NotesError):
+        return str(e)
     msg = getattr(e, "message", None) or str(e)
     if isinstance(e, anthropic.AuthenticationError):
         return "Claude didn't accept the sign-in: the key is wrong or revoked, or the sign-in ran out."
@@ -102,9 +124,9 @@ def free_check(client, model: str | None = None) -> None:
 
 def test_message(cfg: Config) -> None:
     """One tiny message with cfg's model and sign-in: a fraction of a cent."""
-    from .llm import make_client
+    from .models import ping
 
-    make_client(cfg).messages.create(model=cfg.model, max_tokens=16, messages=TEST_PROMPT)
+    ping(cfg)
 
 
 def gcloud_login_ok() -> bool:
@@ -133,6 +155,7 @@ class Setup:
         self.changes: dict = {}
         self.drop: set[str] = set()
         self.key: str | None = None  # a pasted key, saved at the end
+        self.other: str | None = None  # another company than Anthropic; the key is for it
         self.forget = False
 
     def trial(self) -> Config:
@@ -146,7 +169,10 @@ class Setup:
         self.say("NotesOS setup: four questions, about a minute. Nothing is saved until the end; Ctrl-C stops.")
         try:
             self.claude()
-            self.model_and_check()
+            if self.other:
+                self.other_model()
+            else:
+                self.model_and_check()
             self.notes()
             self.tools()
         except (KeyboardInterrupt, EOFError):
@@ -182,22 +208,25 @@ class Setup:
     # -- 1. Claude --
 
     def claude(self) -> None:
-        self.say("\n1/4 · How NotesOS reaches Claude")
+        self.say("\n1/4 · Which AI writes the notes")
         found = find_access(self.cfg)
         if found.how:
             self.say(f"  Found {found.says}.")
         else:
-            self.say("  NotesOS uses Claude through Anthropic's API, billed to an Anthropic Console account "
+            self.say("  NotesOS works best with Claude: through Anthropic's API, billed to an Anthropic Console account "
                      "(separate from a claude.ai plan), or through Google Vertex AI.")
         options = [f"Paste an Anthropic API key (kept in {keys.where()})",
                    "Sign in to Anthropic in your browser (`ant auth login`; no key to copy)",
-                   "Google Vertex AI (Claude through your Google Cloud project)"]
+                   "Google Vertex AI (Claude through your Google Cloud project)",
+                   "Another company (ChatGPT, Gemini, Amazon Bedrock, OpenRouter, Ollama, ...)"]
         while True:
             pick = self.choose(options, default=None if found.how else 1,
                                keep="Enter keeps it" if found.how else "")
             if pick == 0:
+                if not self.cfg.is_claude:
+                    self.other = self.cfg.company
                 return
-            if [None, self.paste_key, self.ant_login, self.vertex][pick]():
+            if [None, self.paste_key, self.ant_login, self.vertex, self.company][pick]():
                 return
 
     def paste_key(self) -> bool:
@@ -290,7 +319,67 @@ class Setup:
                 self.say("  ! Still no Google Cloud login; run `gcloud auth application-default login` later.")
         return True
 
+    def company(self) -> bool:
+        self.say("  Which company?")
+        pick = self.choose([what for _, what, _ in COMPANIES] + ["Another one", "Go back"], default=1)
+        if pick == len(COMPANIES) + 2:
+            return False
+        if pick == len(COMPANIES) + 1:
+            company, url, needs_key = self.ask("  Its name in Pydantic AI, e.g. groq or mistral › ").strip().lower(), "", True
+            if not company:
+                return False
+        else:
+            company, _, url = COMPANIES[pick - 1]
+            needs_key = url is not None
+        if needs_key:
+            if url:
+                self.say(f"  Create a key at {url} and copy it.")
+            key = self.secret("  Paste the key (it won't show; Enter if it's in your environment or saved) › ").strip()
+            if key and not keys.looks_like_key(key, company):
+                self.say("  ✗ That doesn't look like an API key.")
+                return False
+            if key:
+                self.key = keys.pending[company] = key
+        self.other = company
+        return True
+
     # -- 2. Model --
+
+    def other_model(self) -> None:
+        """A model from another company: typed in, since the list changes all the time."""
+        from .ask import money
+        from .llm import rough_plan
+        from .models import NAMES
+        from pydantic_ai.models import known_model_names
+
+        self.say(f"\n2/4 · Which {NAMES.get(self.other, self.other)} model writes the notes")
+        self.say("  It has to read images and follow a fixed answer format; a test message checks the format.")
+        known = [m.partition(":")[2] for m in known_model_names() if m.startswith(self.other + ":")]
+        if known:
+            self.say("  For example: " + ", ".join(known[:8]))
+        now = self.cfg.model.partition(":")[2] if self.cfg.company == self.other else ""
+        for _ in range(3):
+            name = self.ask(f"  Model name{f' (Enter for {now})' if now else ''} › ").strip() or now
+            if not name:
+                continue
+            self.changes["model"] = name if name.startswith(self.other + ":") else f"{self.other}:{name}"
+            trial = self.trial()
+            plan = rough_plan(3600, trial)
+            self.say(f"  An hour of video costs roughly {money(plan.low)}–{money(plan.high)}." if plan.priced else
+                     "  No price is known for this model; add it under `prices:` to see costs.")
+            if not self.yes("Send a tiny test message to check it? It costs well under $0.01."):
+                return
+            try:
+                test_message(trial)
+            except Exception as e:  # noqa: BLE001 - shown; the settings are kept
+                self.say(f"  ✗ {explain(e)}")
+                if self.yes("Try another model name?"):
+                    continue
+            else:
+                self.say(f"  ✓ {trial.model} is ready.")
+            return
+        if "model" not in self.changes:
+            raise EOFError
 
     def model_and_check(self) -> None:
         from .ask import MODELS, money
@@ -390,8 +479,8 @@ class Setup:
             data.pop(k, None)
         Config().update(data)  # raises before anything is written if a value is wrong
         if self.key:
-            keys.save_key(self.key)
-            self.say(f"\n✓ API key saved in {keys.where()}")
+            keys.save_key(self.key, self.other or "anthropic")
+            self.say(f"\n✓ API key saved in {keys.where(self.other or 'anthropic')}")
         if self.forget:
             keys.forget_key()
             self.say(f"✓ Removed the API key from {keys.where()}")
@@ -407,7 +496,7 @@ class Setup:
 
 def first_run(ask=input, say=print, **kw) -> None:
     """Offer setup the first time; a "no" leaves an empty settings file so it isn't asked again."""
-    say("Welcome to NotesOS. First, a one-minute setup: how to reach Claude, which model, and where notes go.")
+    say("Welcome to NotesOS. First, a one-minute setup: which AI to use, and where notes go.")
     setup = Setup(ask=ask, say=say, **kw)
     if setup.yes("Set up now?"):
         setup.run()
@@ -467,10 +556,10 @@ def checks(cfg: Config, settings: Path, call: bool = False, which=None):
                  _install_hint("tesseract", short=True)))
 
     yield claude_check(cfg, call)
-    if cfg.model not in usage.PRICES and cfg.model not in cfg.prices:
+    if usage.price(cfg.model, cfg.prices) is None:
         yield Check("warn", "Prices", f"no price known for {cfg.model}, so costs can't be estimated",
                     f"add it under `prices:` in {_pretty(settings)}")
-    if cfg.provider == "anthropic" and os.environ.get("ANTHROPIC_BASE_URL"):
+    if cfg.company == "anthropic" and os.environ.get("ANTHROPIC_BASE_URL"):
         yield Check("info", "API address", "ANTHROPIC_BASE_URL is set, so requests go there "
                     "instead of api.anthropic.com")
 
@@ -485,6 +574,8 @@ def checks(cfg: Config, settings: Path, call: bool = False, which=None):
 
 
 def claude_check(cfg: Config, call: bool) -> Check:
+    if not cfg.is_claude:
+        return other_check(cfg, call)
     found = find_access(cfg)
     if not found.how:
         return Check("fail", "Claude", "no API key or sign-in found", "notesos setup")
@@ -511,6 +602,21 @@ def claude_check(cfg: Config, call: bool) -> Check:
             fix = f"fix or unset {keys.env_credential()}, or run notesos setup"
         return Check("fail", "Claude", f"{found.says}: {explain(e)}", fix)
     return Check("ok", "Claude", f"{found.says}; {cfg.model} " + ("answered a test message" if call else "available"))
+
+
+def other_check(cfg: Config, call: bool) -> Check:
+    from .models import NotesError, company_name, connect
+
+    try:
+        connect(cfg)
+        if call:
+            test_message(cfg)
+    except NotesError as e:
+        return Check("fail", "AI model", str(e).splitlines()[0], "notesos setup")
+    if call:
+        return Check("ok", "AI model", f"{company_name(cfg)}; {cfg.model} answered a test message")
+    return Check("ok", "AI model", f"{company_name(cfg)}, model {cfg.model}; not tested",
+                 "notesos doctor --call sends a tiny test message (well under $0.01)")
 
 
 def folder_check(name: str, folder: Path) -> Check:
