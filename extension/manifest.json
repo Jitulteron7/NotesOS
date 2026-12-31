@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Notes OS capture",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Make study notes from course videos while you watch: screenshots and captions go to Notes OS on your Mac.",
   "permissions": [
     "storage",

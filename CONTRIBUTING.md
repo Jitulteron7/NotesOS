@@ -21,7 +21,7 @@ python3 -m venv .venv
 cp config.example.yaml config.yaml
 ```
 
-Or use Docker; see the README's Docker section. Making notes needs a Claude API key (`ANTHROPIC_API_KEY`). The unit tests don't.
+Or use Docker; see [Docker](docs/setup.md#docker). Making notes needs a Claude API key (`ANTHROPIC_API_KEY`). The unit tests don't.
 
 The command is `.venv/bin/notesos`. Commands and flags are in [docs/cli.md](docs/cli.md); `notesos --help` prints the same list.
 
@@ -41,7 +41,7 @@ The browser tests for the extension (`tests/extension/`) need Chrome for Testing
 
 - One change per pull request. Keep unrelated formatting changes out.
 - Add or update a test when behavior changes.
-- Update the README, [docs/cli.md](docs/cli.md), and `config.example.yaml` when you add a command, flag, or setting.
+- Update the guide it belongs to in `docs/` ([docs/cli.md](docs/cli.md) for commands and flags) and `config.example.yaml` when you add a command, flag, or setting.
 - Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
 - Describe how you tested it.
 
