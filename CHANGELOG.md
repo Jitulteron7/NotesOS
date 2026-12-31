@@ -21,7 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Added
 - Models from other companies: set `model` to `company:model` (OpenAI, Gemini, Amazon Bedrock, OpenRouter, Ollama and others, through Pydantic AI), or `api_base` for a service that copies OpenAI's API. `notesos setup` can save the key and test the model. Claude stays the default and gets the same requests as before.
 - `notes-share.html`: the notes with the screenshots inside one file, to send to someone. `notesos share` makes it for older notes. Timestamps in the notes link to that moment on YouTube.
-- A demo video in the README, and a web page (`docs/index.html`) with the sample notes, for GitHub Pages.
+- A demo video in the README, and a [web page](https://jitulteron7.github.io/NotesOS/) that plays it and shows the notes it made.
 - Command reference for the `notesos` CLI in `docs/cli.md` (every command, flag, and the interactive prompt).
 - One-line install for macOS and Linux (`install.sh`, using uv), `notesos update` (also updates yt-dlp) and `notesos --version`.
 - `notesos setup`, offered on first run: how to reach Claude (an API key kept in the Mac Keychain, `ant auth login`, or Vertex AI), the model with its price per hour of video, where notes go, and ffmpeg/tesseract. `notesos doctor` checks all of it and says how to fix what's missing.

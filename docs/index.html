@@ -17,13 +17,22 @@
   p { color: #dbeafe; margin: 0 auto 28px; max-width: 38em; }
   .buttons { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-bottom: 40px; }
   a { color: #93c5fd; }
-  .buttons a { padding: 12px 22px; border-radius: 10px; border: 1px solid #64748b; color: #fff; font-weight: 600; text-decoration: none; }
+  .buttons a, .buttons button { padding: 12px 22px; border-radius: 10px; border: 1px solid #64748b; background: none; color: #fff; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
   .buttons a.main { background: #2563eb; border-color: #2563eb; }
-  a:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
-  img.shot { width: 100%; height: auto; border-radius: 12px; display: block; }
+  a:focus-visible, button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
+  .shot { width: 100%; height: auto; border-radius: 12px; display: block; }
   pre { overflow-x: auto; text-align: left; background: #0f1522; border: 1px solid #334155; border-radius: 10px; padding: 16px; font-size: 14px; margin: 12px 0; }
   h2 { margin: 48px 0 0; font-size: 26px; }
   small { color: #a9b8d4; }
+  #demo { scroll-margin-top: 16px; }
+  #demo h2 { margin-bottom: 16px; }
+  video.shot { aspect-ratio: 16 / 9; background: #0b1226; margin-bottom: 12px; }
+  video:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
+  .under { display: block; margin-top: 12px; }
+  #help p { margin-top: 12px; }
+  #help .buttons { margin-bottom: 12px; }
+  footer { padding: 24px 20px 40px; text-align: center; color: #a9b8d4; font-size: 16px; }
+  .heart { color: #f87171; }
 </style>
 </head>
 <body>
@@ -32,14 +41,58 @@
   <h1>Notes OS</h1>
   <p>Turn a YouTube video, a video file or a course lesson into study notes, with the screenshots that matter. Free and open source.</p>
   <div class="buttons">
-    <a class="main" href="demo/sample-notes/notes.html">Read the sample notes</a>
-    <a href="https://github.com/Jitulteron7/NotesOS#see-it-in-action">Watch the demo</a>
+    <a class="main" href="demo/ai-agents-notes/notes.html">Read real notes</a>
+    <a href="#demo" id="watch">Watch the demo</a>
     <a href="https://github.com/Jitulteron7/NotesOS">View on GitHub</a>
   </div>
-  <a href="demo/sample-notes/notes.html"><img class="shot" src="assets/screenshots/reader-light.png" alt="The notes reader: contents on the left, a chapter with its screenshot on the right"></a>
+  <a href="demo/ai-agents-notes/notes.html"><img class="shot" src="assets/screenshots/real-notes.jpg" width="1920" height="1200" alt="Real notes in the reader: contents on the left, a chapter with a screenshot from the video on the right"></a>
+  <small class="under">Notes OS made these notes from <a href="https://www.youtube.com/watch?v=dQymWAUhCWQ">The Secret to Reliable AI Agents: System Design Principles</a>, a 20-minute video by Soheib Kiani. It is the same video as in the demo below.</small>
+  <section id="demo">
+    <h2>See it in action</h2>
+    <video class="shot" id="video" controls playsinline preload="none" width="1920" height="1080" poster="assets/demo-poster.jpg" aria-label="Notes OS demo, 1 minute 22 seconds" src="https://github.com/user-attachments/assets/da7de50c-86b2-4d9c-b290-ea37ad3024eb"></video>
+    <small>1:22, with sound. The voice is AI-generated, and slow parts are sped up. The extension now also shows the cost and asks before making notes. </small>
+  </section>
   <h2>Try it</h2>
   <pre tabindex="0"><code>curl -LsSf https://raw.githubusercontent.com/Jitulteron7/NotesOS/main/install.sh | sh</code></pre>
-  <small>For macOS and Linux. You need an AI key, such as Anthropic's, and pay your provider for what you use. The sample notes come from a made-up lecture.</small>
+  <small>For macOS and Linux. You need an AI key, such as Anthropic's, and pay your provider for what you use.</small>
+  <section id="help">
+    <h2>Like Notes OS? Help it grow</h2>
+    <p>If it's useful to you, please star the project and share it with a friend. Contributions are very welcome too: code, bug reports, ideas or better docs all help a lot.</p>
+    <div class="buttons">
+      <a class="main" href="https://github.com/Jitulteron7/NotesOS">★ Star on GitHub</a>
+      <button type="button" id="share">Share</button>
+      <a href="https://github.com/Jitulteron7/NotesOS/blob/main/CONTRIBUTING.md">Contribute</a>
+    </div>
+    <small id="shared" role="status"></small>
+  </section>
 </main>
+<footer>Made with <span class="heart" role="img" aria-label="love">♥</span> · <a href="https://github.com/Jitulteron7/NotesOS">Open source</a> · 2027</footer>
+<script>
+  // Without JavaScript the button still jumps to the player.
+  document.getElementById("watch").addEventListener("click", (e) => {
+    const video = document.getElementById("video");
+    e.preventDefault();
+    document.getElementById("demo").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    video.focus({ preventScroll: true });
+    video.play().catch(() => {}); // blocked by the browser: the play button is right there
+  });
+
+  // The phone or computer's own share menu, or copy the link where there is none.
+  document.getElementById("share").addEventListener("click", async () => {
+    const url = "https://jitulteron7.github.io/NotesOS/";
+    const said = document.getElementById("shared");
+    said.textContent = "";
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Notes OS", text: "Turn any video into study notes, with the screenshots that matter.", url });
+      } else {
+        await navigator.clipboard.writeText(url);
+        said.textContent = "Link copied. Thank you for sharing!";
+      }
+    } catch (err) {
+      if (err.name !== "AbortError") said.textContent = `Copy this link to share: ${url}`;
+    }
+  });
+</script>
 </body>
 </html>
