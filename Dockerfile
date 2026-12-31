@@ -1,7 +1,8 @@
 # Notes OS backend: the CLI and the capture server (`notesos serve`) in one image.
 # The Chrome extension is not part of the image; it runs in your browser and talks to this server.
 
-FROM python:3.15-slim
+# Stay on 3.12, the version CI tests: onnxruntime (used by faster-whisper) has no build for 3.15 yet.
+FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

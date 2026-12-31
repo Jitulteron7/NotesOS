@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notes OS: turn any video into study notes</title>
+<meta name="description" content="Notes OS turns a YouTube video, a video file or a course lesson into study notes, with the screenshots that matter. Free and open source.">
+<meta property="og:title" content="Notes OS">
+<meta property="og:description" content="Turn any video into study notes, with the screenshots that matter.">
+<meta property="og:image" content="https://jitulteron7.github.io/NotesOS/assets/banner.png">
+<link rel="icon" href="assets/logo.svg">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 18px/1.6 system-ui, sans-serif; color: #fff; background: #0b1226 radial-gradient(1000px 700px at 0 0, #1d4ed8, #13265c 40%, #0b1226 75%) no-repeat; }
+  main { max-width: 880px; margin: 0 auto; padding: 64px 20px; text-align: center; }
+  h1 { font-size: clamp(40px, 8vw, 64px); line-height: 1.1; letter-spacing: -.02em; margin: 16px 0 12px; }
+  p { color: #dbeafe; margin: 0 auto 28px; max-width: 38em; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-bottom: 40px; }
+  a { color: #93c5fd; }
+  .buttons a { padding: 12px 22px; border-radius: 10px; border: 1px solid #64748b; color: #fff; font-weight: 600; text-decoration: none; }
+  .buttons a.main { background: #2563eb; border-color: #2563eb; }
+  a:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
+  img.shot { width: 100%; height: auto; border-radius: 12px; display: block; }
+  pre { overflow-x: auto; text-align: left; background: #0f1522; border: 1px solid #334155; border-radius: 10px; padding: 16px; font-size: 14px; margin: 12px 0; }
+  h2 { margin: 48px 0 0; font-size: 26px; }
+  small { color: #a9b8d4; }
+</style>
+</head>
+<body>
+<main>
+  <img src="assets/logo.svg" alt="" width="88" height="88">
+  <h1>Notes OS</h1>
+  <p>Turn a YouTube video, a video file or a course lesson into study notes, with the screenshots that matter. Free and open source.</p>
+  <div class="buttons">
+    <a class="main" href="demo/sample-notes/notes.html">Read the sample notes</a>
+    <a href="https://github.com/Jitulteron7/NotesOS#see-it-in-action">Watch the demo</a>
+    <a href="https://github.com/Jitulteron7/NotesOS">View on GitHub</a>
+  </div>
+  <a href="demo/sample-notes/notes.html"><img class="shot" src="assets/screenshots/reader-light.png" alt="The notes reader: contents on the left, a chapter with its screenshot on the right"></a>
+  <h2>Try it</h2>
+  <pre tabindex="0"><code>curl -LsSf https://raw.githubusercontent.com/Jitulteron7/NotesOS/main/install.sh | sh</code></pre>
+  <small>For macOS and Linux. You need an AI key, such as Anthropic's, and pay your provider for what you use. The sample notes come from a made-up lecture.</small>
+</main>
+</body>
+</html>

@@ -8,6 +8,7 @@ import sys
 import pytest
 from typer.testing import CliRunner
 
+from notesos import __version__
 from notesos import update as up
 from notesos.cli import app
 
@@ -57,4 +58,4 @@ def test_update_reports_old_and_new(monkeypatch):
 def test_version_flag_is_not_a_video():
     for flag in ("--version", "-V"):
         result = CliRunner().invoke(app, [flag])
-        assert result.exit_code == 0 and result.output.startswith("notesos 0.1.0")
+        assert result.exit_code == 0 and result.output.startswith(f"notesos {__version__}")

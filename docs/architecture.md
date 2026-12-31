@@ -17,8 +17,19 @@ Both write to `jobs/<id>/` (a cache of every step) and `notes/` (the result). Th
 | `notesos/` | The Python package: CLI, pipeline, capture server |
 | `extension/` | Chrome extension (Manifest V3), plain JavaScript, no build step |
 | `tests/` | Unit tests (`pytest`, no Claude calls); `tests/extension/` browser tests; `tests/quality/` notes comparisons |
-| `docs/` | This page, the [CLI reference](cli.md), and `docs/design/` (the design plans written while building each feature) |
+| `docs/` | This page, the [CLI](cli.md), [setup](setup.md), [extension](extension.md) and [cost](cost.md) guides, and `docs/design/` (the design plans written while building each feature) |
 | `Dockerfile`, `docker-compose.yml` | The backend image |
+
+## How it works
+
+1. **Ingest**: downloads with yt-dlp (plus captions and chapters), or uses the local file.
+2. **Transcribe**: uses YouTube captions when available, otherwise Whisper runs locally.
+3. **Frames** (ranked also by readable text and the speaker pointing at the screen, `smart_ranking`, on by default; optional: `skip_intro_outro` and `skip_course_repeats` leave out title/end cards and slides already in another lesson of the course): takes a frame whenever the picture changes and settles (at least one every 12 s), groups identical frames, keeps visuals that stay on screen and have fine detail (slides, code, diagrams), sends those with small text to Claude at full size (up to 1920 px, the rest at 1024), and crops each to its content: black borders trimmed, and a slide shown beside a webcam box cut to just the slide (`crop: bars` or `off` in config.yaml to turn that down). A slide that builds up bullet by bullet is kept once, in its finished state.
+4. **Sections**: splits by YouTube chapters or every ~8 minutes. A video of 12 minutes or less is one section.
+5. **Notes**: each section's transcript and candidate frames go to Claude in parallel; Claude writes the notes and chooses which frames to include and where.
+6. **Overview**: one more call writes the TL;DR, takeaways, glossary and review questions. A one-section video gets these in the same call as its notes.
+
+Every step saves its result in `jobs/<video-id>/`. If a run stops, run the same command again and it continues where it left off. In a terminal each step shows a progress bar (download, transcription, screenshots, sections written) and is ticked off with how long it took; piped output and `notesos serve` print plain lines. Ctrl-C stops after the sections Claude is already writing are saved (they are paid for); press it again to quit at once. Each section's notes are saved under a fingerprint of what was sent to Claude, so when you capture more of a lesson only the sections that changed are written again.
 
 ## The pipeline (`notesos/`)
 
