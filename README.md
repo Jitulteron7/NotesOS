@@ -38,7 +38,7 @@ https://github.com/user-attachments/assets/da7de50c-86b2-4d9c-b290-ea37ad3024eb
 
 *The book reader: one chapter per screen, a contents sidebar, reading progress, and timestamps that link back to the video.*
 
-Want to see a whole result first? Read the [sample notes](docs/demo/sample-notes/notes.md), made by the real renderer from a made-up lecture.
+Want to see a whole result first? Read the [real notes](https://jitulteron7.github.io/NotesOS/demo/ai-agents-notes/notes.html) Notes OS made from the demo's video.
 
 ## Quick start
 

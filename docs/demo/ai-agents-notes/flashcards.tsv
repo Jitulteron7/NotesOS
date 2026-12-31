@@ -1,0 +1,35 @@
+What is the dividing line between a workflow and an agent?	Who chooses the next step: your code (workflow) or the model (agent).
+What quick test tells you whether you need an agent?	Whether you can draw the flowchart. If yes, write it in code; if the path depends on what is found along the way, an agent may earn its cost.
+Why should stop limits be in code rather than in the prompt?	A prompt instruction like 'use at most five tool calls' is only a suggestion, whereas an `if` statement is an actual limit.
+What does 'the model proposes, your code executes' mean?	The model returns structured data naming a tool call, and your code runs the function and returns the result; the security design depends on this split.
+What are the four rules for good tools?	Make them big enough, make descriptions distinct, control what comes back, and write errors as instructions.
+Why is appending every message to the context a poor approach?	Old tool results pile up, the goal gets buried, and early rules get ignored in later steps.
+Why shouldn't the current time go in the first line of the prompt?	It changes the beginning on every call, so provider caching of the repeated beginning never works.
+What should you be careful about when writing to memory?	Save what users said and tools confirmed, be careful with the agent's assumptions since it may later read them as fact, store the source, and let official documents outrank memory.
+What is the multi-agent rule of thumb, and why?	Split the reading, centralize the writing, because multiple agents editing the same thing make conflicting decisions.
+Why do errors compound in long agent runs?	At 95% per step, success falls to about 77% at 5 steps, 60% at 10 and 36% at 20, so reducing steps is the first lever.
+Why is a timeout dangerous for a refund call, and how do you handle it?	You can't tell whether the refund went through, so a retry may refund twice; use an idempotency key and a ledger written pending before and receipt after.
+Why must safety live outside the prompt, and what does the policy gate check?	Prompt injection cannot be fully solved, so protection goes between proposal and action. The gate checks valid call, allowed for the task, user allowed on the target, and whether approval is needed.
+When should human approval be required, and how should it be done?	For irreversible, wide-impact or high-money actions; show the exact action and ask rarely so people keep reading.
+What three things should agent tests measure, and why repeat tests?	Outcome, path and cost. Repeats matter because agents are non-deterministic, and pass^k shows how often a task succeeds several times in a row.
+In what order should you reduce cost and latency?	Route simple requests away, remove steps, run independent calls in parallel, fix prompt caching, then use small models for simple choices and strong ones for hard decisions.
+Agent	A system in which the model, not your code, chooses the next step, running in a loop until the job is done.
+Workflow	A system where your code decides the sequence of steps, even if it uses model calls or tools.
+ReAct	Reason + Act: the model reasons, takes an action, observes the real result, and reasons again.
+Prompt chaining	A workflow pattern in which the output of one model call feeds the next; used when steps never change.
+Routing	A pattern where one call classifies a request and sends it to a specialized path.
+Orchestrator and workers	A pattern where one model splits the task after reading the request, hands out parts and combines the answers.
+Evaluator and optimizer	A pattern where one call writes, another critiques, and the first revises, ideally against clear criteria.
+MCP (Model Context Protocol)	A standard way to plug tools into any agent without writing a new integration each time; outside tools should be treated like code from a stranger.
+State	The full record of a run, stored in the database.
+Context	The small slice of state shown to the model on the current turn.
+Episodic, semantic and procedural memory	Memory kinds: what happened, facts, and how to do things respectively.
+Plan and execute	Having the agent write a plan first so it can be inspected, approved once and partly run in parallel, with each step's expected result checked.
+Reflection	The agent checking its own work, which is only as good as what it checks against (tests, databases, source documents).
+Idempotency key	A unique ID for one action so a service that sees the same key again does not repeat the work.
+Ledger	A list of actions kept outside the model, with pending written before a call and the receipt after.
+Durable execution	Saving state and shutting the process down while waiting (e.g., for approval), then resuming when the answer arrives.
+Prompt injection	A hidden instruction in an email, web page or document that tries to make the agent break its rules.
+Policy gate	Plain code with no AI between proposal and action that checks validity, task permission, user permission and need for approval.
+pass^k	The chance a task passes k times in a row; closer to what users feel than a single-run success rate.
+Trace	A record of what the model saw, proposed, what the gate decided and what the tool returned, used to find the first wrong step.
