@@ -2,7 +2,7 @@
 # The Chrome extension is not part of the image; it runs in your browser and talks to this server.
 
 # Stay on 3.12, the version CI tests: onnxruntime (used by faster-whisper) has no build for 3.15 yet.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
